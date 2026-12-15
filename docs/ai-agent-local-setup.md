@@ -1,0 +1,46 @@
+# Taskforge AI Agent local setup
+
+Build the terminal project from the repository root with the .NET 10 SDK. Help works offline.
+
+```powershell
+dotnet build TaskForge.sln --configuration Release
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- --help
+```
+
+## Verify TaskForge
+
+Start the server and register an application using the [local server setup](../README.md#start-the-server).
+Set the application ID and its matching API key in the current shell. Keep the key in your local secret configuration.
+
+```powershell
+$env:TaskForge__BaseUrl = 'http://127.0.0.1:8275'
+$env:TaskForge__ApplicationId = '<REGISTERED_APPLICATION_ID>'
+$env:TaskForge__ApiKey = '<APPLICATION_API_KEY>'
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- check-taskforge
+```
+
+The command checks database readiness with `GET /api/ready` and verifies the configured
+application and credential with a scoped, read-only `GET /api/jobs` request. It reports the two
+outcomes separately.
+
+## Verify Ollama
+
+Run Ollama locally with cloud features disabled. This Docker example binds the API to loopback.
+The first model pull downloads about 2.5 GB. Subsequent inference uses the downloaded weights.
+
+```powershell
+docker run --detach --name taskforge-ai-ollama --publish 127.0.0.1:11434:11434 --env OLLAMA_NO_CLOUD=1 ollama/ollama:0.40.14
+docker exec taskforge-ai-ollama ollama pull qwen3:4b
+
+$env:Ollama__BaseUrl = 'http://127.0.0.1:11434'
+$env:Ollama__Model = 'qwen3:4b'
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- check-ollama
+```
+
+If you already run Ollama locally, use its loopback address after enabling local-only mode.
+The smoke check uses a fixed synthetic prompt and reports whether the selected model returned
+a complete text response. See the [Ollama local FAQ](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+
+The checks accept loopback service URLs and run independently. Exit code `0` indicates success,
+`1` indicates a service check failure, `2` indicates invalid arguments or configuration, and
+`130` indicates cancellation with Ctrl+C.

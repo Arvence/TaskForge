@@ -98,6 +98,8 @@ If Windows blocks the script, run
 `powershell -NoProfile -ExecutionPolicy Bypass -File ./setup.ps1`.
 For direct Compose setup without PowerShell, see [server configuration](docs/architecture.md#server-configuration).
 
+For the terminal agent and its local service checks, see the [Taskforge AI Agent setup](docs/ai-agent-local-setup.md).
+
 ### Start the optional sample worker
 
 From the repository root, in the first terminal:
