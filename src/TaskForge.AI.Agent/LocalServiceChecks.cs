@@ -7,13 +7,17 @@ using OllamaSharp;
 using OllamaSharp.Models;
 using OllamaSharp.Models.Exceptions;
 
+using TaskForge.SDK;
+
 namespace TaskForge.AI.Agent;
 
 internal static class LocalServiceChecks
 {
+    internal const string DefaultTaskForgeUrl = "http://127.0.0.1:8275";
+
     public static async Task<int> CheckTaskForgeAsync(Func<string, string?> getSetting, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        if (!TryParseLoopbackUrl(getSetting("TaskForge__BaseUrl") ?? "http://127.0.0.1:8275", out Uri? url))
+        if (!TryParseLoopbackUrl(getSetting("TaskForge__BaseUrl") ?? DefaultTaskForgeUrl, out Uri? url))
         {
             error.WriteLine("TaskForge__BaseUrl must be a loopback HTTP or HTTPS service URL.");
             return 2;
@@ -23,19 +27,15 @@ internal static class LocalServiceChecks
         using HttpRequestMessage readiness = new(HttpMethod.Get, "api/ready");
         bool ready = await CheckStatusAsync(http, readiness, "TaskForge readiness", output, cancellationToken);
 
-        string? application = getSetting("TaskForge__ApplicationId")?.Trim();
-        string? key = getSetting("TaskForge__ApiKey");
-        if (application is not { Length: > 0 and <= 100 }
-            || application.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '_' or '-'))
-            || key is not { Length: >= 32 and <= 128 }
-            || key.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_')))
+        TaskForgeClientOptions? options = ReadTaskForgeOptions(getSetting, url);
+        if (options is null)
         {
             error.WriteLine("TaskForge application access skipped. Set TaskForge__ApplicationId and a valid TaskForge__ApiKey.");
             return 2;
         }
 
-        using HttpRequestMessage access = new(HttpMethod.Get, $"api/jobs?applicationId={Uri.EscapeDataString(application)}&pageSize=1");
-        access.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        using HttpRequestMessage access = new(HttpMethod.Get, $"api/jobs?applicationId={Uri.EscapeDataString(options.ApplicationId)}&pageSize=1");
+        access.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
         bool authenticated = await CheckStatusAsync(http, access, "TaskForge application access", output, cancellationToken);
         return ready && authenticated ? 0 : 1;
     }
@@ -122,7 +122,28 @@ internal static class LocalServiceChecks
         return true;
     }
 
-    private static HttpClient CreateClient(Uri url, TimeSpan timeout) => new(new HttpClientHandler
+    internal static TaskForgeClientOptions? ReadTaskForgeOptions(Func<string, string?> getSetting, Uri url)
+    {
+        string? application = getSetting("TaskForge__ApplicationId")?.Trim();
+        string? key = getSetting("TaskForge__ApiKey");
+        if (application is not { Length: > 0 and <= 100 }
+            || application.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '_' or '-'))
+            || key is not { Length: >= 32 and <= 128 }
+            || key.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('-' or '_')))
+        {
+            return null;
+        }
+
+        return new TaskForgeClientOptions
+        {
+            BaseUrl = url,
+            ApplicationId = application,
+            ApiKey = key,
+            RequestTimeout = TimeSpan.FromSeconds(10)
+        };
+    }
+
+    internal static HttpClient CreateClient(Uri url, TimeSpan timeout) => new(new HttpClientHandler
     {
         AllowAutoRedirect = false,
         UseProxy = false

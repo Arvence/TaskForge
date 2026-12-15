@@ -53,6 +53,26 @@ public sealed class AgentConsoleTests
         Assert.Contains("Ollama__Model", error.ToString());
     }
 
+    [Fact]
+    public async Task ReadCommandRequiresCredentialsBeforeConnecting()
+    {
+        using StringWriter error = new();
+
+        int exitCode = await AgentConsole.RunAsync(["get_job", Guid.NewGuid().ToString("D")], _ => null, TextWriter.Null, error, CancellationToken.None);
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("TaskForge__ApiKey", error.ToString());
+    }
+
+    [Fact]
+    public async Task ReadCommandRejectsAnEmptyJobIdBeforeReadingSettings()
+    {
+        int exitCode = await AgentConsole.RunAsync(["get_attempts", Guid.Empty.ToString("D")], _ => throw new InvalidOperationException(),
+            TextWriter.Null, TextWriter.Null, CancellationToken.None);
+
+        Assert.Equal(2, exitCode);
+    }
+
     [Theory]
     [InlineData("http://localhost:8275", true)]
     [InlineData("http://127.0.0.1:11434", true)]

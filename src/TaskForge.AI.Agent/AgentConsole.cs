@@ -1,3 +1,7 @@
+using System.Text.Json;
+
+using TaskForge.SDK;
+
 namespace TaskForge.AI.Agent;
 
 internal static class AgentConsole
@@ -15,13 +19,15 @@ internal static class AgentConsole
                         Taskforge AI Agent
 
                         Commands
-                          --help             Show help.
-                          check-taskforge    Check TaskForge readiness and application access.
-                          check-ollama       Run a synthetic inference with the local model.
+                          --help                Show help.
+                          check-taskforge       Check TaskForge readiness and application access.
+                          check-ollama          Run a synthetic inference with the local model.
+                          get_job <jobId>       Read job status and timing evidence.
+                          get_attempts <jobId>  Read attempt evidence for the job.
 
                         Environment
                           TaskForge__BaseUrl         Default http://127.0.0.1:8275
-                          TaskForge__ApplicationId   Application for the authenticated check
+                          TaskForge__ApplicationId   Application for authenticated reads
                           TaskForge__ApiKey          Local credential for that application
                           Ollama__BaseUrl            Default http://127.0.0.1:11434
                           Ollama__Model              Default qwen3:4b
@@ -31,6 +37,8 @@ internal static class AgentConsole
                     return await LocalServiceChecks.CheckTaskForgeAsync(getSetting, output, error, cancellationToken);
                 case ["check-ollama"]:
                     return await LocalServiceChecks.CheckOllamaAsync(getSetting, output, error, cancellationToken);
+                case [JobReadTools.GetJob or JobReadTools.GetAttempts, string jobId]:
+                    return await ReadEvidenceAsync(args[0], jobId, getSetting, output, error, cancellationToken);
                 default:
                     error.WriteLine("Unknown command or arguments. Use --help.");
                     return 2;
@@ -40,6 +48,43 @@ internal static class AgentConsole
         {
             error.WriteLine("Check cancelled.");
             return 130;
+        }
+    }
+
+    private static async Task<int> ReadEvidenceAsync(string tool, string jobIdText, Func<string, string?> getSetting, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(jobIdText, "D", out Guid jobId) || jobId == Guid.Empty)
+        {
+            error.WriteLine("Provide the job ID as a nonempty GUID.");
+            return 2;
+        }
+
+        if (!LocalServiceChecks.TryParseLoopbackUrl(getSetting("TaskForge__BaseUrl") ?? LocalServiceChecks.DefaultTaskForgeUrl, out Uri? url))
+        {
+            error.WriteLine("TaskForge__BaseUrl must be a loopback HTTP or HTTPS service URL.");
+            return 2;
+        }
+
+        TaskForgeClientOptions? options = LocalServiceChecks.ReadTaskForgeOptions(getSetting, url);
+        if (options is null)
+        {
+            error.WriteLine("Set TaskForge__ApplicationId and a valid TaskForge__ApiKey before reading job evidence.");
+            return 2;
+        }
+
+        using HttpClient http = LocalServiceChecks.CreateClient(url, Timeout.InfiniteTimeSpan);
+        JobReadTools tools = new(new TaskForgeClient(http, options), jobId);
+
+        try
+        {
+            JobReadResult result = await tools.InvokeAsync(tool, JsonSerializer.SerializeToElement(new { jobId }), cancellationToken);
+            output.WriteLine(JsonSerializer.Serialize(result, JobReadResult.JsonOptions));
+            return 0;
+        }
+        catch (JobReadException exception)
+        {
+            error.WriteLine(exception.Message);
+            return 1;
         }
     }
 }
