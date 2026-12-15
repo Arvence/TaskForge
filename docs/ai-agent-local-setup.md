@@ -23,6 +23,14 @@ The command checks database readiness with `GET /api/ready` and verifies the con
 application and credential with a scoped, read-only `GET /api/jobs` request. It reports the two
 outcomes separately.
 
+Use the same application configuration to inspect an existing job. Replace `<JOB_ID>` with the
+job's GUID. The commands print job or attempt evidence as JSON.
+
+```powershell
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- get_job '<JOB_ID>'
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- get_attempts '<JOB_ID>'
+```
+
 ## Verify Ollama
 
 Run Ollama locally with cloud features disabled. This Docker example binds the API to loopback.
