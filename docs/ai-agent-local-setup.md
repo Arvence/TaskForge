@@ -31,6 +31,16 @@ dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -
 dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- get_attempts '<JOB_ID>'
 ```
 
+Use `diagnose` to explain a job from its status, retry counters, and latest attempt. It works with
+Ollama offline and prints a JSON diagnosis with the evidence, uncertainty, and next step.
+
+```powershell
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- diagnose '<JOB_ID>'
+```
+
+Job status and attempts are read separately. If the records disagree or attempt evidence is incomplete,
+the diagnosis explains the gap. TaskForge access denials remain errors.
+
 ## Verify Ollama
 
 Run Ollama locally with cloud features disabled. This Docker example binds the API to loopback.

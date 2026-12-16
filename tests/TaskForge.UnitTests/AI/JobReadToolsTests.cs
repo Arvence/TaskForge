@@ -130,6 +130,41 @@ public sealed class JobReadToolsTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateTools(http).InvokeAsync(JobReadTools.GetJob, ValidArguments, cancellation.Token));
     }
 
+    [Fact]
+    public async Task DiagnosisReportsPartialEvidenceWhenAttemptReadReturnsUnavailable()
+    {
+        List<string> paths = [];
+        using HttpClient http = new(new StubHandler((request, _) =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            paths.Add(path);
+            return Task.FromResult(path.EndsWith("/attempts", StringComparison.Ordinal)
+                ? Json($$"""{"detail":"{{UntrustedText}}"}""", HttpStatusCode.ServiceUnavailable)
+                : Json(JobJson(JobId, ApplicationId)));
+        }));
+
+        JobDiagnosis diagnosis = await JobDiagnostics.DiagnoseAsync(CreateTools(http), CancellationToken.None);
+
+        Assert.Equal([$"/api/jobs/{JobId}", $"/api/jobs/{JobId}/attempts"], paths);
+        Assert.Equal(DiagnosisReason.InsufficientEvidence, diagnosis.Reason);
+        Assert.Equal(JobId, diagnosis.Job.JobId);
+        Assert.Null(diagnosis.LatestAttempt);
+        Assert.DoesNotContain(UntrustedText, JsonSerializer.Serialize(diagnosis, JobReadResult.JsonOptions));
+    }
+
+    [Fact]
+    public async Task DiagnosisPreservesAccessDenialFromTheAttemptRead()
+    {
+        using HttpClient http = new(new StubHandler((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath.EndsWith("/attempts", StringComparison.Ordinal)
+                ? Json("{}", HttpStatusCode.NotFound)
+                : Json(JobJson(JobId, ApplicationId)))));
+
+        JobReadException error = await Assert.ThrowsAsync<JobReadException>(() => JobDiagnostics.DiagnoseAsync(CreateTools(http), CancellationToken.None));
+
+        Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+    }
+
     private static JobReadTools CreateTools(HttpClient http) =>
         new(new TaskForgeClient(http, new TaskForgeClientOptions { ApplicationId = ApplicationId, ApiKey = ApiKey }), JobId);
 

@@ -24,6 +24,7 @@ internal static class AgentConsole
                           check-ollama          Run a synthetic inference with the local model.
                           get_job <jobId>       Read job status and timing evidence.
                           get_attempts <jobId>  Read attempt evidence for the job.
+                          diagnose <jobId>      Explain the job from recorded evidence.
 
                         Environment
                           TaskForge__BaseUrl         Default http://127.0.0.1:8275
@@ -37,7 +38,7 @@ internal static class AgentConsole
                     return await LocalServiceChecks.CheckTaskForgeAsync(getSetting, output, error, cancellationToken);
                 case ["check-ollama"]:
                     return await LocalServiceChecks.CheckOllamaAsync(getSetting, output, error, cancellationToken);
-                case [JobReadTools.GetJob or JobReadTools.GetAttempts, string jobId]:
+                case [JobReadTools.GetJob or JobReadTools.GetAttempts or JobDiagnostics.Command, string jobId]:
                     return await ReadEvidenceAsync(args[0], jobId, getSetting, output, error, cancellationToken);
                 default:
                     error.WriteLine("Unknown command or arguments. Use --help.");
@@ -46,7 +47,7 @@ internal static class AgentConsole
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            error.WriteLine("Check cancelled.");
+            error.WriteLine("Operation cancelled.");
             return 130;
         }
     }
@@ -77,8 +78,16 @@ internal static class AgentConsole
 
         try
         {
-            JobReadResult result = await tools.InvokeAsync(tool, JsonSerializer.SerializeToElement(new { jobId }), cancellationToken);
-            output.WriteLine(JsonSerializer.Serialize(result, JobReadResult.JsonOptions));
+            if (tool == JobDiagnostics.Command)
+            {
+                JobDiagnosis diagnosis = await JobDiagnostics.DiagnoseAsync(tools, cancellationToken);
+                output.WriteLine(JsonSerializer.Serialize(diagnosis, JobReadResult.JsonOptions));
+            }
+            else
+            {
+                JobReadResult result = await tools.InvokeAsync(tool, JsonSerializer.SerializeToElement(new { jobId }), cancellationToken);
+                output.WriteLine(JsonSerializer.Serialize(result, JobReadResult.JsonOptions));
+            }
             return 0;
         }
         catch (JobReadException exception)

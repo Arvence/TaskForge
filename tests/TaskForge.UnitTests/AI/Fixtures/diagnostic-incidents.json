@@ -1,0 +1,91 @@
+[
+  {
+    "name": "permanent-failure",
+    "job": {
+      "jobId": "10000000-0000-4000-8000-000000000001",
+      "status": "DeadLettered",
+      "retryCount": 0,
+      "maxRetries": 3,
+      "timeoutSeconds": 30,
+      "startedAtUtc": "2026-01-15T12:00:00Z"
+    },
+    "attempts": [
+      {
+        "attemptId": "10000000-0000-4000-8000-000000000011",
+        "attemptNumber": 1,
+        "outcome": "PermanentlyFailed",
+        "startedAtUtc": "2026-01-15T12:00:00Z",
+        "finishedAtUtc": "2026-01-15T12:00:02Z",
+        "deadlineAtUtc": "2026-01-15T12:00:30Z"
+      }
+    ],
+    "expected": {
+      "reason": "PermanentFailure",
+      "latestAttemptId": "10000000-0000-4000-8000-000000000011",
+      "latestOutcome": "PermanentlyFailed",
+      "uncertaintyText": "underlying cause is unknown"
+    }
+  },
+  {
+    "name": "exhausted-retries",
+    "job": {
+      "jobId": "10000000-0000-4000-8000-000000000002",
+      "status": "DeadLettered",
+      "retryCount": 2,
+      "maxRetries": 1,
+      "timeoutSeconds": 30,
+      "startedAtUtc": "2026-01-15T12:00:05Z"
+    },
+    "attempts": [
+      {
+        "attemptId": "10000000-0000-4000-8000-000000000021",
+        "attemptNumber": 1,
+        "outcome": "Failed",
+        "startedAtUtc": "2026-01-15T12:00:00Z",
+        "finishedAtUtc": "2026-01-15T12:00:02Z",
+        "deadlineAtUtc": "2026-01-15T12:00:30Z"
+      },
+      {
+        "attemptId": "10000000-0000-4000-8000-000000000022",
+        "attemptNumber": 2,
+        "outcome": "Failed",
+        "startedAtUtc": "2026-01-15T12:00:05Z",
+        "finishedAtUtc": "2026-01-15T12:00:07Z",
+        "deadlineAtUtc": "2026-01-15T12:00:35Z"
+      }
+    ],
+    "expected": {
+      "reason": "RetriesExhausted",
+      "latestAttemptId": "10000000-0000-4000-8000-000000000022",
+      "latestOutcome": "Failed",
+      "uncertaintyText": "underlying cause is unknown"
+    }
+  },
+  {
+    "name": "timeout-unknown-cause",
+    "job": {
+      "jobId": "10000000-0000-4000-8000-000000000003",
+      "status": "DeadLettered",
+      "retryCount": 1,
+      "maxRetries": 0,
+      "timeoutSeconds": 30,
+      "startedAtUtc": "2026-01-15T12:00:00Z"
+    },
+    "attempts": [
+      {
+        "attemptId": "10000000-0000-4000-8000-000000000031",
+        "attemptNumber": 1,
+        "outcome": "TimedOut",
+        "startedAtUtc": "2026-01-15T12:00:00Z",
+        "finishedAtUtc": "2026-01-15T12:00:30Z",
+        "deadlineAtUtc": "2026-01-15T12:00:30Z"
+      }
+    ],
+    "expected": {
+      "reason": "RetriesExhausted",
+      "latestAttemptId": "10000000-0000-4000-8000-000000000031",
+      "latestOutcome": "TimedOut",
+      "uncertaintyText": "cause of the timeout is unknown"
+    }
+  }
+]

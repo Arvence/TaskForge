@@ -49,12 +49,59 @@ internal sealed class JobReadTools
             throw new ArgumentException("The tool requires only the selected jobId.", nameof(arguments));
         }
 
+        JobEvidence job = await ReadJobAsync(cancellationToken);
+        return tool == GetJob
+            ? new JobReadResult(Job: job)
+            : new JobReadResult(Attempts: await ReadAttemptsAsync(cancellationToken));
+    }
+
+    internal async Task<(JobEvidence Job, IReadOnlyList<AttemptEvidence>? Attempts)> ReadInvestigationAsync(CancellationToken cancellationToken)
+    {
+        JobEvidence job = await ReadJobAsync(cancellationToken);
         try
         {
-            JobEvidence job = await ReadJobAsync(cancellationToken);
-            return tool == GetJob
-                ? new JobReadResult(Job: job)
-                : new JobReadResult(Attempts: await ReadAttemptsAsync(cancellationToken));
+            return (job, await ReadAttemptsAsync(cancellationToken));
+        }
+        catch (JobReadException exception) when (exception.StatusCode is null || (int)exception.StatusCode >= 500)
+        {
+            return (job, null);
+        }
+    }
+
+    private async Task<JobEvidence> ReadJobAsync(CancellationToken cancellationToken)
+    {
+        JobResponse job = await ReadAsync(client.GetJobAsync, cancellationToken);
+        if (job.Id != jobId || !string.Equals(job.ApplicationId, client.ApplicationId, StringComparison.Ordinal))
+        {
+            throw new JobReadException(HttpStatusCode.NotFound);
+        }
+
+        return new JobEvidence(job.Id, job.Status, job.RetryCount, job.MaxRetries, job.TimeoutSeconds, job.CancellationRequested,
+            job.ScheduledAtUtc, job.NextRetryAtUtc, job.StartedAtUtc, job.CompletedAtUtc);
+    }
+
+    private async Task<IReadOnlyList<AttemptEvidence>> ReadAttemptsAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<JobAttemptResponse> attempts = await ReadAsync(client.GetAttemptsAsync, cancellationToken);
+        List<AttemptEvidence> evidence = new(attempts.Count);
+        foreach (JobAttemptResponse attempt in attempts)
+        {
+            if (attempt is null || attempt.JobId != jobId || attempt.AttemptId == Guid.Empty)
+            {
+                throw new JobReadException("TaskForge returned invalid attempt evidence for the selected job.");
+            }
+
+            evidence.Add(new AttemptEvidence(attempt.AttemptId, attempt.AttemptNumber, attempt.Outcome, attempt.StartedAtUtc, attempt.FinishedAtUtc, attempt.DeadlineAtUtc));
+        }
+
+        return evidence;
+    }
+
+    private async Task<T> ReadAsync<T>(Func<Guid, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await read(jobId, cancellationToken);
         }
         catch (TaskForgeApiException exception) when (exception.StatusCode is { } statusCode)
         {
@@ -68,35 +115,6 @@ internal sealed class JobReadTools
         {
             throw new JobReadException("Could not read job evidence from the local TaskForge API.");
         }
-    }
-
-    private async Task<JobEvidence> ReadJobAsync(CancellationToken cancellationToken)
-    {
-        JobResponse job = await client.GetJobAsync(jobId, cancellationToken);
-        if (job.Id != jobId || !string.Equals(job.ApplicationId, client.ApplicationId, StringComparison.Ordinal))
-        {
-            throw new JobReadException(HttpStatusCode.NotFound);
-        }
-
-        return new JobEvidence(job.Id, job.Status, job.RetryCount, job.MaxRetries, job.TimeoutSeconds, job.CancellationRequested,
-            job.ScheduledAtUtc, job.NextRetryAtUtc, job.StartedAtUtc, job.CompletedAtUtc);
-    }
-
-    private async Task<IReadOnlyList<AttemptEvidence>> ReadAttemptsAsync(CancellationToken cancellationToken)
-    {
-        IReadOnlyList<JobAttemptResponse> attempts = await client.GetAttemptsAsync(jobId, cancellationToken);
-        List<AttemptEvidence> evidence = new(attempts.Count);
-        foreach (JobAttemptResponse attempt in attempts)
-        {
-            if (attempt is null || attempt.JobId != jobId || attempt.AttemptId == Guid.Empty)
-            {
-                throw new JobReadException("TaskForge returned invalid attempt evidence for the selected job.");
-            }
-
-            evidence.Add(new AttemptEvidence(attempt.AttemptId, attempt.AttemptNumber, attempt.Outcome, attempt.StartedAtUtc, attempt.FinishedAtUtc, attempt.DeadlineAtUtc));
-        }
-
-        return evidence;
     }
 }
 
