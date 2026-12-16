@@ -48,16 +48,30 @@ The first model pull downloads about 2.5 GB. Subsequent inference uses the downl
 
 ```powershell
 docker run --detach --name taskforge-ai-ollama --publish 127.0.0.1:11434:11434 --env OLLAMA_NO_CLOUD=1 ollama/ollama:0.40.14
-docker exec taskforge-ai-ollama ollama pull qwen3:4b
+docker exec taskforge-ai-ollama ollama pull qwen3:4b-instruct
 
 $env:Ollama__BaseUrl = 'http://127.0.0.1:11434'
-$env:Ollama__Model = 'qwen3:4b'
+$env:Ollama__Model = 'qwen3:4b-instruct'
 dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- check-ollama
 ```
 
 If you already run Ollama locally, use its loopback address after enabling local-only mode.
 The smoke check uses a fixed synthetic prompt and reports whether the selected model returned
 a complete text response. See the [Ollama local FAQ](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+
+## Ask questions about a job
+
+With TaskForge and local Ollama running, invoke the agent for a job in the configured application.
+
+```powershell
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- investigate '<JOB_ID>'
+```
+
+Start with “Why did this job stop?” and follow up with “What caused the latest timeout?”
+The trace shows which read tools the model chose and which job or attempt records support the answer.
+Each question allows up to six tool proposals and has a 120-second deadline. Use Ctrl+C to cancel.
+The investigation reuses successful reads within the session. Start a new session for fresh evidence
+or to select a different job or application. A blank line ends the session.
 
 The checks accept loopback service URLs and run independently. Exit code `0` indicates success,
 `1` indicates a service check failure, `2` indicates invalid arguments or configuration, and

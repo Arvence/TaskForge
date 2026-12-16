@@ -1,14 +1,16 @@
 using System.Text.Json;
 
+using OllamaSharp;
+
 using TaskForge.SDK;
 
 namespace TaskForge.AI.Agent;
 
 internal static class AgentConsole
 {
-    internal const string DefaultModel = "qwen3:4b";
+    internal const string DefaultModel = "qwen3:4b-instruct";
 
-    public static async Task<int> RunAsync(string[] args, Func<string, string?> getSetting, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(string[] args, Func<string, string?> getSetting, TextWriter output, TextWriter error, CancellationToken cancellationToken, TextReader? input = null)
     {
         try
         {
@@ -25,21 +27,22 @@ internal static class AgentConsole
                           get_job <jobId>       Read job status and timing evidence.
                           get_attempts <jobId>  Read attempt evidence for the job.
                           diagnose <jobId>      Explain the job from recorded evidence.
+                          investigate <jobId>   Ask the local model questions about the selected job.
 
                         Environment
                           TaskForge__BaseUrl         Default http://127.0.0.1:8275
                           TaskForge__ApplicationId   Application for authenticated reads
                           TaskForge__ApiKey          Local credential for that application
                           Ollama__BaseUrl            Default http://127.0.0.1:11434
-                          Ollama__Model              Default qwen3:4b
+                          Ollama__Model              Default qwen3:4b-instruct
                         """);
                     return 0;
                 case ["check-taskforge"]:
                     return await LocalServiceChecks.CheckTaskForgeAsync(getSetting, output, error, cancellationToken);
                 case ["check-ollama"]:
                     return await LocalServiceChecks.CheckOllamaAsync(getSetting, output, error, cancellationToken);
-                case [JobReadTools.GetJob or JobReadTools.GetAttempts or JobDiagnostics.Command, string jobId]:
-                    return await ReadEvidenceAsync(args[0], jobId, getSetting, output, error, cancellationToken);
+                case [JobReadTools.GetJob or JobReadTools.GetAttempts or JobDiagnostics.Command or AgentInvestigation.Command, string jobId]:
+                    return await ReadEvidenceAsync(args[0], jobId, getSetting, output, error, cancellationToken, input ?? Console.In);
                 default:
                     error.WriteLine("Unknown command or arguments. Use --help.");
                     return 2;
@@ -52,7 +55,7 @@ internal static class AgentConsole
         }
     }
 
-    private static async Task<int> ReadEvidenceAsync(string tool, string jobIdText, Func<string, string?> getSetting, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    private static async Task<int> ReadEvidenceAsync(string tool, string jobIdText, Func<string, string?> getSetting, TextWriter output, TextWriter error, CancellationToken cancellationToken, TextReader input)
     {
         if (!Guid.TryParseExact(jobIdText, "D", out Guid jobId) || jobId == Guid.Empty)
         {
@@ -76,6 +79,11 @@ internal static class AgentConsole
         using HttpClient http = LocalServiceChecks.CreateClient(url, Timeout.InfiniteTimeSpan);
         JobReadTools tools = new(new TaskForgeClient(http, options), jobId);
 
+        if (tool == AgentInvestigation.Command)
+        {
+            return await InvestigateAsync(tools, options.ApplicationId, getSetting, input, output, error, cancellationToken);
+        }
+
         try
         {
             if (tool == JobDiagnostics.Command)
@@ -95,5 +103,49 @@ internal static class AgentConsole
             error.WriteLine(exception.Message);
             return 1;
         }
+    }
+
+    private static async Task<int> InvestigateAsync(JobReadTools tools, string application, Func<string, string?> getSetting, TextReader input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (!LocalServiceChecks.TryReadOllamaOptions(getSetting, error, out Uri? url, out string? model))
+        {
+            return 2;
+        }
+
+        using HttpClient http = LocalServiceChecks.CreateClient(url, Timeout.InfiniteTimeSpan);
+        using OllamaApiClient client = new(http, model);
+        client.IncomingJsonSerializerOptions.AllowDuplicateProperties = false;
+        AgentInvestigation investigation = new(tools, async (request, token) =>
+        {
+            await foreach (var response in client.ChatAsync(request, token))
+            {
+                if (response?.Done == true)
+                {
+                    return response.Message;
+                }
+            }
+
+            return null;
+        });
+
+        output.WriteLine($"Investigating job {tools.JobId:D} in application {application}. Enter a question or a blank line to exit.");
+        int exitCode = 0;
+        while (await input.ReadLineAsync(cancellationToken) is { } question && !string.IsNullOrWhiteSpace(question))
+        {
+            if (question.Length > AgentInvestigation.QuestionLengthLimit)
+            {
+                error.WriteLine($"Questions must fit within {AgentInvestigation.QuestionLengthLimit} characters.");
+                exitCode = 2;
+                continue;
+            }
+
+            if (!await investigation.AskAsync(question, output, cancellationToken))
+            {
+                exitCode = Math.Max(exitCode, 1);
+            }
+            output.WriteLine("Enter a follow-up question or a blank line to exit.");
+        }
+
+        return exitCode;
     }
 }

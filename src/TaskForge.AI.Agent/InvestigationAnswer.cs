@@ -1,0 +1,120 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+using TaskForge.SDK.Jobs;
+
+namespace TaskForge.AI.Agent;
+
+internal static class InvestigationAnswer
+{
+    internal static object Format { get; } = new
+    {
+        type = "object",
+        properties = new
+        {
+            focus = new { type = "string", @enum = new[] { "summary", "status", "retries", "attempts", "cause" } },
+            attemptNumber = new { type = "integer", minimum = 1 }
+        },
+        required = new[] { "focus" },
+        additionalProperties = false
+    };
+
+    private static readonly JsonSerializerOptions AnswerOptions = new(JobReadResult.JsonOptions)
+    {
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    public static bool Write(string? content, JobEvidence? job, IReadOnlyList<AttemptEvidence>? attempts, TextWriter output)
+    {
+        Answer? answer;
+        try
+        {
+            string? json = content?.Trim();
+            if (json is not null && json.StartsWith("```json\n", StringComparison.Ordinal) && json.EndsWith("\n```", StringComparison.Ordinal))
+            {
+                json = json[8..^4];
+            }
+            answer = json is null ? null : JsonSerializer.Deserialize<Answer>(json, AnswerOptions);
+        }
+        catch (JsonException)
+        {
+            answer = null;
+        }
+
+        AttemptEvidence? attempt = answer?.AttemptNumber is { } number
+            ? attempts?.FirstOrDefault(item => item.AttemptNumber == number)
+            : attempts?.MaxBy(item => item.AttemptNumber);
+
+        if (job is not null)
+        {
+            output.WriteLine($"[Evidence] Job {job.JobId:D} has status {job.Status}. Recorded retry count {job.RetryCount}, limit {job.MaxRetries}.");
+        }
+        if (attempt is not null)
+        {
+            output.WriteLine($"[Evidence] Attempt {attempt.AttemptNumber} ({attempt.AttemptId:D}) recorded {attempt.Outcome}. Deadline {attempt.DeadlineAtUtc:O}.");
+        }
+        else if (attempts is { Count: 0 })
+        {
+            output.WriteLine("[Evidence] TaskForge returned an empty attempt history.");
+        }
+
+        if (answer?.Focus is not { } focus
+            || (answer.Status.HasValue && answer.Status != job?.Status)
+            || (answer.RetryCount.HasValue && answer.RetryCount != job?.RetryCount)
+            || (answer.MaxRetries.HasValue && answer.MaxRetries != job?.MaxRetries)
+            || (answer.AttemptNumber.HasValue && attempt is null)
+            || (answer.Outcome.HasValue && answer.Outcome != attempt?.Outcome)
+            || (answer.Cause is not null && !answer.Cause.Equals("unknown", StringComparison.OrdinalIgnoreCase)))
+        {
+            output.WriteLine("[Diagnosis] The model response could not be verified against the job evidence.");
+            output.WriteLine("[Next step] Ask a narrower question or run diagnose for this job.");
+            return false;
+        }
+
+        JobDiagnosis? baseline = job is not null && attempts is not null ? JobDiagnostics.Analyze(job, attempts) : null;
+        string? diagnosis = focus switch
+        {
+            Focus.Status when job is not null => $"TaskForge reports {job.Status}.",
+            Focus.Retries when job is not null => $"The recorded retry count is {job.RetryCount} with a limit of {job.MaxRetries}.",
+            Focus.Attempts when attempt is not null => $"Attempt {attempt.AttemptNumber} recorded {attempt.Outcome}. The history contains {attempts!.Count} attempt(s).",
+            Focus.Attempts when attempts is { Count: 0 } => "TaskForge has recorded no attempts for this job.",
+            Focus.Cause when job is not null || attempts is not null => "The underlying cause is unknown from the available records.",
+            Focus.Summary when baseline is not null => baseline.Summary,
+            Focus.Summary when job is not null => $"TaskForge reports {job.Status}. The attempt history was unavailable to confirm why.",
+            Focus.Summary when attempt is not null => $"The latest attempt recorded {attempt.Outcome}. The current job status was unavailable.",
+            _ => null
+        };
+
+        if (diagnosis is null)
+        {
+            output.WriteLine("[Diagnosis] The requested evidence is unavailable.");
+            output.WriteLine("[Next step] Check the local TaskForge connection or ask about another field of this job.");
+            return false;
+        }
+
+        output.WriteLine($"[Diagnosis] {baseline?.Summary ?? diagnosis}");
+        if (baseline is not null && baseline.Summary != diagnosis)
+        {
+            output.WriteLine($"[Answer] {diagnosis}");
+        }
+        string? uncertainty = baseline?.Uncertainty;
+        if (focus == Focus.Attempts && attempt?.Outcome == JobAttemptOutcome.TimedOut)
+        {
+            uncertainty = "The cause of the timeout is unknown from job and attempt records.";
+        }
+        if (uncertainty is not null)
+        {
+            output.WriteLine($"[Uncertainty] {uncertainty}");
+        }
+        string nextStep = focus == Focus.Attempts && attempt is not null
+            ? "Use the cited attempt ID and timestamps to inspect worker logs."
+            : baseline?.NextStep ?? "Check the recorded job status and attempt history for additional evidence.";
+        output.WriteLine($"[Next step] {nextStep}");
+        return true;
+    }
+
+    private enum Focus { Summary, Status, Retries, Attempts, Cause }
+
+    private sealed record Answer(Focus? Focus, JobStatus? Status, int? RetryCount, int? MaxRetries, int? AttemptNumber, JobAttemptOutcome? Outcome, string? Cause);
+}

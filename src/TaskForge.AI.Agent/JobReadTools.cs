@@ -28,6 +28,17 @@ internal sealed class JobReadTools
 
     public async Task<JobReadResult> InvokeAsync(string tool, JsonElement arguments, CancellationToken cancellationToken)
     {
+        ValidateCall(tool, arguments);
+        JobEvidence job = await ReadJobAsync(cancellationToken);
+        return tool == GetJob
+            ? new JobReadResult(Job: job)
+            : new JobReadResult(Attempts: await ReadAttemptsAsync(cancellationToken));
+    }
+
+    internal Guid JobId => jobId;
+
+    internal void ValidateCall(string? tool, JsonElement arguments)
+    {
         if (tool is not (GetJob or GetAttempts))
         {
             throw new ArgumentException("Unknown read tool.", nameof(tool));
@@ -48,11 +59,6 @@ internal sealed class JobReadTools
         {
             throw new ArgumentException("The tool requires only the selected jobId.", nameof(arguments));
         }
-
-        JobEvidence job = await ReadJobAsync(cancellationToken);
-        return tool == GetJob
-            ? new JobReadResult(Job: job)
-            : new JobReadResult(Attempts: await ReadAttemptsAsync(cancellationToken));
     }
 
     internal async Task<(JobEvidence Job, IReadOnlyList<AttemptEvidence>? Attempts)> ReadInvestigationAsync(CancellationToken cancellationToken)

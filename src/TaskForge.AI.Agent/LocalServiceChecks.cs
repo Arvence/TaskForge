@@ -42,16 +42,8 @@ internal static class LocalServiceChecks
 
     public static async Task<int> CheckOllamaAsync(Func<string, string?> getSetting, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        if (!TryParseLoopbackUrl(getSetting("Ollama__BaseUrl") ?? "http://127.0.0.1:11434", out Uri? url))
+        if (!TryReadOllamaOptions(getSetting, error, out Uri? url, out string? model))
         {
-            error.WriteLine("Ollama__BaseUrl must be a loopback HTTP or HTTPS service URL.");
-            return 2;
-        }
-
-        string model = getSetting("Ollama__Model") ?? AgentConsole.DefaultModel;
-        if (string.IsNullOrWhiteSpace(model) || model.Any(char.IsWhiteSpace))
-        {
-            error.WriteLine("Ollama__Model must be a local Ollama model name without whitespace.");
             return 2;
         }
 
@@ -97,6 +89,25 @@ internal static class LocalServiceChecks
         }
 
         return 1;
+    }
+
+    internal static bool TryReadOllamaOptions(Func<string, string?> getSetting, TextWriter error, [NotNullWhen(true)] out Uri? url, [NotNullWhen(true)] out string? model)
+    {
+        model = null;
+        if (!TryParseLoopbackUrl(getSetting("Ollama__BaseUrl") ?? "http://127.0.0.1:11434", out url))
+        {
+            error.WriteLine("Ollama__BaseUrl must be a loopback HTTP or HTTPS service URL.");
+            return false;
+        }
+
+        model = getSetting("Ollama__Model") ?? AgentConsole.DefaultModel;
+        if (string.IsNullOrWhiteSpace(model) || model.Any(char.IsWhiteSpace))
+        {
+            error.WriteLine("Ollama__Model must be a local Ollama model name without whitespace.");
+            return false;
+        }
+
+        return true;
     }
 
     internal static bool TryParseLoopbackUrl(string value, [NotNullWhen(true)] out Uri? uri)
