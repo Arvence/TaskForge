@@ -5,6 +5,7 @@ using System.Text.Json;
 using OllamaSharp.Models.Chat;
 
 using TaskForge.AI.Agent;
+using TaskForge.Diagnostics;
 using TaskForge.SDK;
 
 namespace TaskForge.UnitTests.AI;

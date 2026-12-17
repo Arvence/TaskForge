@@ -1,4 +1,5 @@
 using TaskForge.AI.Agent;
+using TaskForge.Diagnostics;
 
 namespace TaskForge.UnitTests.AI;
 
@@ -86,6 +87,6 @@ public sealed class AgentConsoleTests
     [InlineData("/localhost", false)]
     public void RequiresAnAbsoluteLoopbackServiceUrl(string value, bool expected)
     {
-        Assert.Equal(expected, LocalServiceChecks.TryParseLoopbackUrl(value, out _));
+        Assert.Equal(expected, LocalConnection.TryParseLoopbackUrl(value, out _));
     }
 }

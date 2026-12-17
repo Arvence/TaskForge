@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using OllamaSharp;
 
+using TaskForge.Diagnostics;
 using TaskForge.SDK;
 
 namespace TaskForge.AI.Agent;
@@ -63,20 +64,20 @@ internal static class AgentConsole
             return 2;
         }
 
-        if (!LocalServiceChecks.TryParseLoopbackUrl(getSetting("TaskForge__BaseUrl") ?? LocalServiceChecks.DefaultTaskForgeUrl, out Uri? url))
+        if (!LocalConnection.TryParseLoopbackUrl(getSetting("TaskForge__BaseUrl") ?? LocalConnection.DefaultTaskForgeUrl, out Uri? url))
         {
             error.WriteLine("TaskForge__BaseUrl must be a loopback HTTP or HTTPS service URL.");
             return 2;
         }
 
-        TaskForgeClientOptions? options = LocalServiceChecks.ReadTaskForgeOptions(getSetting, url);
+        TaskForgeClientOptions? options = LocalConnection.ReadTaskForgeOptions(getSetting, url);
         if (options is null)
         {
             error.WriteLine("Set TaskForge__ApplicationId and a valid TaskForge__ApiKey before reading job evidence.");
             return 2;
         }
 
-        using HttpClient http = LocalServiceChecks.CreateClient(url, Timeout.InfiniteTimeSpan);
+        using HttpClient http = LocalConnection.CreateClient(url, Timeout.InfiniteTimeSpan);
         JobReadTools tools = new(new TaskForgeClient(http, options), jobId);
 
         if (tool == AgentInvestigation.Command)
@@ -112,7 +113,7 @@ internal static class AgentConsole
             return 2;
         }
 
-        using HttpClient http = LocalServiceChecks.CreateClient(url, Timeout.InfiniteTimeSpan);
+        using HttpClient http = LocalConnection.CreateClient(url, Timeout.InfiniteTimeSpan);
         using OllamaApiClient client = new(http, model);
         client.IncomingJsonSerializerOptions.AllowDuplicateProperties = false;
         AgentInvestigation investigation = new(tools, async (request, token) =>

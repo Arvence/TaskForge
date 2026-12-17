@@ -73,6 +73,47 @@ Each question allows up to six tool proposals and has a 120-second deadline. Use
 The investigation reuses successful reads within the session. Start a new session for fresh evidence
 or to select a different job or application. A blank line ends the session.
 
+## Use TaskForge MCP
+
+Build the solution in Release mode and set the same TaskForge environment variables used for
+`diagnose`. Launch `TaskForge.MCP.dll` with `dotnet` as a local stdio subprocess. The server
+inherits the application and its credential from the launch environment. Use a separate process
+to select a different application.
+
+The server exposes `diagnose_job` with a required `jobId` UUID. It returns the same sanitized
+diagnosis as the terminal command in structured content and a JSON text block. The independent
+probe below uses Node.js and standard MCP messages to discover the schema and invoke the tool.
+
+```powershell
+$server = 'src/TaskForge.MCP/bin/Release/net10.0/TaskForge.MCP.dll'
+$jobId = '<JOB_ID>'
+node scripts/mcp-stdio.mjs $server
+node scripts/mcp-stdio.mjs $server diagnose_job "jobId=$jobId"
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- diagnose $jobId
+```
+
+Use a job with a stable state to compare the MCP `structuredContent` with the direct C# result.
+The trace reports elapsed time separately for initialization, tool discovery, and the diagnosis
+call. Discovery lets an MCP client learn the tool name, required argument, and read-only hint
+from the server. [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)
+
+The isolated SQL Server smoke test produced this trace with identifiers omitted.
+
+```text
+initialize   2025-11-25
+tools/list   diagnose_job with required jobId (UUID)
+tools/call   PermanentFailure, latest attempt PermanentlyFailed
+```
+
+The structured diagnosis and text result matched the direct C# diagnosis. In that run, the
+direct process took 272 ms and the MCP probe took 434 ms, including process startup on both
+paths. The MCP trace measured 190 ms for initialization, 24 ms for discovery, and 121 ms for
+the tool call.
+
+Invalid arguments and failed TaskForge reads produce a tool error. A job outside the configured
+application yields the same HTTP 404 error as a missing job. Startup configuration errors go to
+stderr, and the server exits when its client closes stdin.
+
 The checks accept loopback service URLs and run independently. Exit code `0` indicates success,
 `1` indicates a service check failure, `2` indicates invalid arguments or configuration, and
 `130` indicates cancellation with Ctrl+C.

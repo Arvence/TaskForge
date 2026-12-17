@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-using TaskForge.AI.Agent;
+using TaskForge.Diagnostics;
 using TaskForge.SDK.Jobs;
 
 namespace TaskForge.UnitTests.AI;

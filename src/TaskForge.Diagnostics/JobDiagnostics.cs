@@ -1,6 +1,6 @@
 using TaskForge.SDK.Jobs;
 
-namespace TaskForge.AI.Agent;
+namespace TaskForge.Diagnostics;
 
 internal static class JobDiagnostics
 {

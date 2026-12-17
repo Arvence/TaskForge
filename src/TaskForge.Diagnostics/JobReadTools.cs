@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 using TaskForge.SDK;
 using TaskForge.SDK.Jobs;
 
-namespace TaskForge.AI.Agent;
+namespace TaskForge.Diagnostics;
 
 internal sealed class JobReadTools
 {

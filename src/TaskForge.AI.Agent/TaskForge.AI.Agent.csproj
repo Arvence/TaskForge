@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="OllamaSharp" Version="5.5.2" />
+    <ProjectReference Include="..\TaskForge.Diagnostics\TaskForge.Diagnostics.csproj" />
     <ProjectReference Include="..\TaskForge.SDK\TaskForge.SDK.csproj" />
     <InternalsVisibleTo Include="TaskForge.UnitTests" />
   </ItemGroup>

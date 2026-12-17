@@ -5,6 +5,8 @@ using OllamaSharp.Models;
 using OllamaSharp.Models.Chat;
 using OllamaSharp.Models.Exceptions;
 
+using TaskForge.Diagnostics;
+
 namespace TaskForge.AI.Agent;
 
 internal sealed class AgentInvestigation(JobReadTools tools, Func<ChatRequest, CancellationToken, Task<Message?>> respond)
