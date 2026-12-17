@@ -8,23 +8,25 @@ namespace TaskForge.AI.Agent;
 
 internal static class InvestigationAnswer
 {
-    internal static object Format { get; } = new
-    {
-        type = "object",
-        properties = new
-        {
-            focus = new { type = "string", @enum = new[] { "summary", "status", "retries", "attempts", "cause" } },
-            attemptNumber = new { type = "integer", minimum = 1 }
-        },
-        required = new[] { "focus" },
-        additionalProperties = false
-    };
-
     private static readonly JsonSerializerOptions AnswerOptions = new(JobReadResult.JsonOptions)
     {
         AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
+
+    internal static object CreateFormat(bool includeAttemptNumber)
+    {
+        Dictionary<string, object> properties = new()
+        {
+            ["focus"] = new { type = "string", @enum = new[] { "summary", "status", "retries", "attempts", "cause" } }
+        };
+        if (includeAttemptNumber)
+        {
+            properties["attemptNumber"] = new { type = "integer", minimum = 1 };
+        }
+
+        return new { type = "object", properties, required = new[] { "focus" }, additionalProperties = false };
+    }
 
     public static bool Write(string? content, JobEvidence? job, IReadOnlyList<AttemptEvidence>? attempts, TextWriter output)
     {

@@ -65,6 +65,32 @@ public sealed class AgentInvestigationTests
     }
 
     [Fact]
+    public async Task EmptyHistoryDoesNotOfferAnAttemptNumberInTheAnswerSchema()
+    {
+        using HttpClient http = Stub((request, _) => Task.FromResult(Json(
+            request.RequestUri!.AbsolutePath.EndsWith("/attempts", StringComparison.Ordinal)
+                ? "[]"
+                : $$"""{"id":"{{JobId}}","applicationId":"diagnostics","status":"Cancelled","retryCount":0,"maxRetries":3}""")));
+        AgentInvestigation investigation = new(ReadTools(http), (request, token) =>
+        {
+            if (request.Tools is not null)
+            {
+                return Task.FromResult<Message?>(Calls(Propose(JobReadTools.GetJob), Propose(JobReadTools.GetAttempts)));
+            }
+
+            JsonElement properties = JsonSerializer.SerializeToElement(request.Format).GetProperty("properties");
+            Assert.True(properties.TryGetProperty("focus", out _));
+            Assert.False(properties.TryGetProperty("attemptNumber", out _));
+            return Task.FromResult<Message?>(Answer("""{"focus":"summary"}"""));
+        });
+        using StringWriter output = new();
+
+        Assert.True(await investigation.AskAsync("Why did the job stop? Include the latest attempt outcome.", output, CancellationToken.None));
+        Assert.Contains("TaskForge recorded the job as cancelled.", output.ToString());
+        Assert.Contains("empty attempt history", output.ToString());
+    }
+
+    [Fact]
     public async Task CountsRejectedAndDuplicateCallsAndStopsAtTheBudget()
     {
         Queue<Message> replies = new([

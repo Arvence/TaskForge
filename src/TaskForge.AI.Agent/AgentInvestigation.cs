@@ -88,7 +88,7 @@ internal sealed class AgentInvestigation(JobReadTools tools, Func<ChatRequest, C
                 if (evidence.Count == 2)
                 {
                     request.Tools = null;
-                    request.Format = InvestigationAnswer.Format;
+                    request.Format ??= InvestigationAnswer.CreateFormat(evidence[JobReadTools.GetAttempts].Attempts is { Count: > 0 });
                 }
 
                 modelRequests++;
