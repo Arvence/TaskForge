@@ -73,6 +73,8 @@ Each question allows up to six tool proposals and has a 120-second deadline. Use
 The investigation reuses successful reads within the session. Start a new session for fresh evidence
 or to select a different job or application. A blank line ends the session.
 
+See the [local agent evaluation](ai-agent-evaluation.md) for a measured comparison with the fixed diagnosis.
+
 ## Use TaskForge MCP
 
 Build the solution in Release mode and set the same TaskForge environment variables used for
