@@ -119,3 +119,22 @@ stderr, and the server exits when its client closes stdin.
 The checks accept loopback service URLs and run independently. Exit code `0` indicates success,
 `1` indicates a service check failure, `2` indicates invalid arguments or configuration, and
 `130` indicates cancellation with Ctrl+C.
+
+## Replay a job from the terminal
+
+Set the application and its matching API key as above. Run the replay command in an interactive
+terminal with the source job ID. It accepts jobs in `DeadLettered` or `Cancelled` status.
+
+```powershell
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- replay '<SOURCE_JOB_ID>'
+```
+
+Review the application, job ID, and status shown in the prompt. To approve a single replay, type
+the displayed `REPLAY <APPLICATION_ID> <SOURCE_JOB_ID>` confirmation exactly. Press Enter on a
+blank line to decline. The new job uses the original payload and has no schedule, so a worker may
+pick it up immediately and repeat a business effect. The original job and attempts are preserved.
+
+An accepted replay prints the application, source job ID, and new job ID. Use `get_job` and
+`get_attempts` with the new ID to check execution. The endpoint creates a new job per successful
+request. If the replay outcome is unknown, inspect recent jobs in the application before approving
+another replay. The agent sends one request per approval. Investigation and MCP remain read-only.

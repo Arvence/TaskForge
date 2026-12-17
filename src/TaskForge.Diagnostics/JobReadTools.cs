@@ -74,7 +74,7 @@ internal sealed class JobReadTools
         }
     }
 
-    private async Task<JobEvidence> ReadJobAsync(CancellationToken cancellationToken)
+    internal async Task<JobEvidence> ReadJobAsync(CancellationToken cancellationToken)
     {
         JobResponse job = await ReadAsync(client.GetJobAsync, cancellationToken);
         if (job.Id != jobId || !string.Equals(job.ApplicationId, client.ApplicationId, StringComparison.Ordinal))

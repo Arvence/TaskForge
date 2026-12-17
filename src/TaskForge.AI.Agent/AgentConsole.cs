@@ -29,10 +29,11 @@ internal static class AgentConsole
                           get_attempts <jobId>  Read attempt evidence for the job.
                           diagnose <jobId>      Explain the job from recorded evidence.
                           investigate <jobId>   Ask the local model questions about the selected job.
+                          replay <jobId>        Request one replay with terminal approval.
 
                         Environment
                           TaskForge__BaseUrl         Default http://127.0.0.1:8275
-                          TaskForge__ApplicationId   Application for authenticated reads
+                          TaskForge__ApplicationId   Application scope for job commands
                           TaskForge__ApiKey          Local credential for that application
                           Ollama__BaseUrl            Default http://127.0.0.1:11434
                           Ollama__Model              Default qwen3:4b-instruct
@@ -42,8 +43,11 @@ internal static class AgentConsole
                     return await LocalServiceChecks.CheckTaskForgeAsync(getSetting, output, error, cancellationToken);
                 case ["check-ollama"]:
                     return await LocalServiceChecks.CheckOllamaAsync(getSetting, output, error, cancellationToken);
-                case [JobReadTools.GetJob or JobReadTools.GetAttempts or JobDiagnostics.Command or AgentInvestigation.Command, string jobId]:
-                    return await ReadEvidenceAsync(args[0], jobId, getSetting, output, error, cancellationToken, input ?? Console.In);
+                case [JobReplay.Command, _] when input is null && Console.IsInputRedirected:
+                    error.WriteLine("Replay requires an interactive terminal for approval.");
+                    return 2;
+                case [JobReadTools.GetJob or JobReadTools.GetAttempts or JobDiagnostics.Command or AgentInvestigation.Command or JobReplay.Command, string jobId]:
+                    return await RunJobCommandAsync(args[0], jobId, getSetting, output, error, cancellationToken, input ?? Console.In);
                 default:
                     error.WriteLine("Unknown command or arguments. Use --help.");
                     return 2;
@@ -56,7 +60,7 @@ internal static class AgentConsole
         }
     }
 
-    private static async Task<int> ReadEvidenceAsync(string tool, string jobIdText, Func<string, string?> getSetting, TextWriter output, TextWriter error, CancellationToken cancellationToken, TextReader input)
+    private static async Task<int> RunJobCommandAsync(string tool, string jobIdText, Func<string, string?> getSetting, TextWriter output, TextWriter error, CancellationToken cancellationToken, TextReader input)
     {
         if (!Guid.TryParseExact(jobIdText, "D", out Guid jobId) || jobId == Guid.Empty)
         {
@@ -73,11 +77,16 @@ internal static class AgentConsole
         TaskForgeClientOptions? options = LocalConnection.ReadTaskForgeOptions(getSetting, url);
         if (options is null)
         {
-            error.WriteLine("Set TaskForge__ApplicationId and a valid TaskForge__ApiKey before reading job evidence.");
+            error.WriteLine("Set TaskForge__ApplicationId and a valid TaskForge__ApiKey before using job commands.");
             return 2;
         }
 
         using HttpClient http = LocalConnection.CreateClient(url, Timeout.InfiniteTimeSpan);
+        if (tool == JobReplay.Command)
+        {
+            return await JobReplay.RunAsync(http, options, jobId, input, output, error, cancellationToken);
+        }
+
         JobReadTools tools = new(new TaskForgeClient(http, options), jobId);
 
         if (tool == AgentInvestigation.Command)

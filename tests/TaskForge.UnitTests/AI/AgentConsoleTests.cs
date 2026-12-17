@@ -15,6 +15,7 @@ public sealed class AgentConsoleTests
         Assert.Equal(0, exitCode);
         Assert.Contains("check-taskforge", output.ToString());
         Assert.Contains("check-ollama", output.ToString());
+        Assert.Contains("replay <jobId>", output.ToString());
     }
 
     [Fact]
