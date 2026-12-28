@@ -138,3 +138,17 @@ An accepted replay prints the application, source job ID, and new job ID. Use `g
 `get_attempts` with the new ID to check execution. The endpoint creates a new job per successful
 request. If the replay outcome is unknown, inspect recent jobs in the application before approving
 another replay. The agent sends one request per approval. Investigation and MCP remain read-only.
+
+## Verification with existing application data
+
+An isolated copy of the WoWiki TaskForge database supplied two persisted jobs for a local
+Ollama check. The agent correctly reported that the cancelled job had no attempts and cited
+the single `Succeeded` attempt for the completed job. Both fixed terminal diagnoses matched
+the corresponding MCP results and the HTTP job and attempt records. The empty history also
+exercised a fix that omits the attempt number from the model's answer schema when no attempt exists.
+
+Replay was verified separately with a disposable SQL Server job. After terminal approval, the
+sample worker completed the new job and the source job and its attempt history were preserved.
+When a test proxy dropped the response after creation, TaskForge stored one new job and the
+terminal reported the outcome as unknown. The [agent evaluation](ai-agent-evaluation.md) covers
+the additional failure and timeout cases using fixed inputs.
