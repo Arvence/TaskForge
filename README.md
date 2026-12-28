@@ -100,6 +100,35 @@ For direct Compose setup without PowerShell, see [server configuration](docs/arc
 
 For the terminal agent and its local service checks, see the [Taskforge AI Agent setup](docs/ai-agent-local-setup.md).
 
+### Load and run the shared starter jobs
+
+Answer `y` to `Load starter jobs? [y/N]` during setup, or run `./setup.ps1 -LoadStarterJobs`
+after setup. TaskForge prints the `taskforge-starter` application and three job IDs.
+The starter key is saved in the ignored `.taskforge-apps.env.starter` file. Running the same
+command again returns the original job IDs and schedule.
+
+Start the sample worker in a terminal from the repository root. Use the API URL shown by setup.
+
+```powershell
+dotnet build TaskForge.sln --configuration Release
+$env:TaskForge__BaseUrl = 'http://localhost:8275'
+$env:TaskForge__ApplicationId = 'taskforge-starter'
+$env:TaskForge__ApiKey = ((Get-Content -LiteralPath .taskforge-apps.env.starter -Raw).Trim() -split '=', 2)[1]
+dotnet run --project samples/TaskForge.SampleClient --configuration Release --no-build -- run --general
+```
+
+The expense report completes with a total of **190.25**. The scheduled report
+becomes eligible one minute after the first report was submitted. The incomplete
+report has no entries. The worker records one `PermanentlyFailed` attempt and
+TaskForge dead-letters it.
+
+Use the printed ID as `<JOB_ID>` and the same application key to inspect a job:
+
+- **HTTP** — `GET /api/jobs/<JOB_ID>` and `GET /api/jobs/<JOB_ID>/attempts`.
+- **Postman** — Set local `baseUrl`, `applicationId`, `apiKey`, and `jobId` values for the starter application. Use the read requests under API Explorer. Use a separate application for the feature-test folders.
+- **CLI and SDK** — Use the starter application for CLI submissions, the [debugging console](docs/dotnet-client.md#debugging-console) for job lists, and `GetJobAsync` and `GetAttemptsAsync` for inspection from .NET.
+- **AI Agent and MCP** — Use `diagnose <JOB_ID>` or call `diagnose_job` with the same configuration. The [local setup guide](docs/ai-agent-local-setup.md) shows both commands.
+
 ### Start the optional sample worker
 
 From the repository root, in the first terminal:

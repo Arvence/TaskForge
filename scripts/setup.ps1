@@ -1,5 +1,7 @@
 #Requires -Version 5.1
 
+param([switch]$LoadStarterJobs)
+
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $envPath = Join-Path $repoRoot '.env'
@@ -129,40 +131,62 @@ try {
     $port = @($config.services.api.ports | Where-Object { $_.target -eq 8080 })[0].published
     if (-not $port) { throw 'Compose does not publish the API container port 8080.' }
     $baseUrl = "http://localhost:$port"
+    $starterKey = $config.services.api.environment.'JobAccess__Applications__taskforge-starter__ApiKey'
     $configJson = $config = $configuredPassword = $null
     Write-Host '[OK] Compose configuration validated.'
     Write-Host "API: $baseUrl"
     Write-Host 'TaskForge orchestrates jobs. External execution clients must acquire work through /api/executions/wait.'
 
-    do {
-        $answer = (Read-Host 'Start TaskForge now? [Y/n]').Trim()
-    } while ($answer -notmatch '^(|y|yes|n|no)$')
-    if ($answer -match '^(n|no)$') {
-        Write-Host 'Setup complete. Start later with: docker compose up --build -d'
-        return
+    $seedStarterJobs = $LoadStarterJobs.IsPresent
+    if (-not $LoadStarterJobs) {
+        do {
+            $answer = (Read-Host 'Start TaskForge now? [Y/n]').Trim()
+        } while ($answer -notmatch '^(|y|yes|n|no)$')
+        if ($answer -match '^(n|no)$') {
+            Write-Host 'Setup complete. Start later with: docker compose up --build -d'
+            return
+        }
+
+        do {
+            $answer = (Read-Host 'Load starter jobs? [y/N]').Trim()
+        } while ($answer -notmatch '^(|y|yes|n|no)$')
+        $seedStarterJobs = $answer -match '^(y|yes)$'
     }
 
-    Write-Host 'Building and starting TaskForge. The first run may take several minutes...'
-    $null = Invoke-Docker ($composeArgs + @('up', '--build', '-d', '--wait', '--wait-timeout', '180')) 'Docker Compose could not build or start TaskForge. For build failures, rerun docker compose up --build -d to see the build output.'
+    if ($seedStarterJobs) {
+        . (Join-Path $PSScriptRoot 'starter-jobs.ps1')
+        $starterKey = Initialize-StarterApplication (Join-Path $repoRoot '.taskforge-apps.env.starter') $starterKey
+    }
+
+    $startArgs = @('up', '-d', '--wait', '--wait-timeout', '180')
+    if (-not $LoadStarterJobs) { $startArgs += '--build' }
+    Write-Host 'Starting TaskForge. The first run may take several minutes...'
+    $null = Invoke-Docker ($composeArgs + $startArgs) 'Docker Compose could not build or start TaskForge. For build failures, rerun docker compose up --build -d to see the build output.'
     Write-Host 'Waiting for application readiness...'
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds(120)
+    $ready = $false
     do {
         try {
             $response = Invoke-WebRequest "$baseUrl/api/ready" -UseBasicParsing -TimeoutSec 5
             if ($response.StatusCode -eq 200 -and ($response.Content | ConvertFrom-Json).status -eq 'Ready') {
-                Write-Host ''
-                Write-Host 'TaskForge is ready.'
-                Write-Host "API: $baseUrl"
-                Write-Host "Ready: $baseUrl/api/ready"
-                Write-Host "Health: $baseUrl/api/health"
-                Write-Host "OpenAPI: $baseUrl/openapi/v1.json"
-                return
+                $ready = $true
+                break
             }
         }
         catch { }
         Start-Sleep -Seconds 2
     } while ([DateTimeOffset]::UtcNow -lt $deadline)
-    throw 'TaskForge did not become ready within 120 seconds after container startup.'
+    if (-not $ready) { throw 'TaskForge did not become ready within 120 seconds after container startup.' }
+
+    Write-Host ''
+    Write-Host 'TaskForge is ready.'
+    Write-Host "API: $baseUrl"
+    Write-Host "Ready: $baseUrl/api/ready"
+    Write-Host "Health: $baseUrl/api/health"
+    Write-Host "OpenAPI: $baseUrl/openapi/v1.json"
+    if ($seedStarterJobs) {
+        Add-StarterJobs $baseUrl $starterKey
+    }
 }
 catch {
     Write-Host "[ERROR] $($_.Exception.Message)"
