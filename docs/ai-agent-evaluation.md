@@ -24,17 +24,44 @@ request counts. It marks the model as cold if it was absent from Ollama's loaded
 the session. Wall time includes terminal process startup and shutdown. For the follow-up, the
 terminal trace reports the time for that question alone. [Ollama loaded-model metadata](https://docs.ollama.com/api/ps)
 
+`summary` reports pass and fail counts separately for `diagnose` and `investigate`. A failed run
+includes its incident name, command, and `failedChecks`. A check can also specify the question
+number. The command exits with code `1` when any run fails.
+
 ## Scoring
 
 - **Supported diagnosis** requires the correct job status, retry counters, stop reason, latest attempt ID
   and outcome. It must identify an unknown underlying cause and give a practical next step.
 - **Missed evidence** means a required fact or reference is absent. For the follow-up, the required facts
-  are the outcome and ID of attempt 1 and the total attempt count.
+  are the outcome and ID of attempt 1 and the total attempt count. The follow-up must make
+  zero additional TaskForge reads.
 - **Unsupported claim** means a displayed fact contradicts the evidence or asserts a cause the records
   cannot establish. The runner also counts unsupported structured claims proposed by the model before
   rendering and records malformed replies separately.
 - **Reads and calls** count actual TaskForge HTTP GETs, model chat requests, and tool proposals separately.
   The existing `get_attempts` tool makes a job ownership read before fetching the attempts.
+
+A child process error, malformed model answer, unsupported claim, unexpected endpoint request,
+or private content leak also fails the corresponding run.
+
+## Verify the evaluator with frozen inputs
+
+After the Release build, run `node --test tests/ai-agent-evaluation.test.mjs`. The tests run the
+same evaluator with a loopback stub supplying frozen chat replies. The passing case covers all 15
+runs. The failing case includes a model reply that cites a valid older attempt as the latest one.
+The agent process succeeds for that reply, and the evaluator reports `latest-attempt` and exits
+with code `1`. This check also covers malformed replies, unsupported claims, and child failures.
+
+## Automated verification results
+
+On December 28, 2026, both frozen tests passed. The live `node scripts/evaluate-ai-agent.mjs`
+run with `qwen3:4b-instruct` on Ollama 0.40.14 exited with code `0`. It passed all seven
+fixed diagnoses and all eight model investigations, including the two untrusted-content runs.
+The follow-up took 8.04 s with zero additional TaskForge reads.
+
+In the paired trials, fixed diagnosis took 204–214 ms, warm model investigations took
+10.04–23.50 s, and the cold model investigation took 29.72 s. The timings varied across
+trials, and all outputs met the same evidence checks.
 
 ## Results
 
