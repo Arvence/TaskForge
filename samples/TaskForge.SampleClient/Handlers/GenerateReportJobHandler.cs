@@ -1,12 +1,20 @@
+using System.Globalization;
 using System.Text.Json;
 
+using Microsoft.Extensions.Logging;
+
+using TaskForge.SDK.Execution;
 using TaskForge.SDK.Handlers;
 
 namespace TaskForge.SampleClient.Handlers;
 
-public sealed class GenerateReportJobHandler : IJobHandler<GenerateReportPayload>
+public sealed class GenerateReportJobHandler(JobExecutionContext? context, ILogger<GenerateReportJobHandler>? logger) : IJobHandler<GenerateReportPayload>
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
+
+    public GenerateReportJobHandler() : this(null, null)
+    {
+    }
 
     public Task<JsonElement?> HandleAsync(GenerateReportPayload payload, CancellationToken cancellationToken = default)
     {
@@ -18,6 +26,12 @@ public sealed class GenerateReportJobHandler : IJobHandler<GenerateReportPayload
 
         if (payload.Entries is not { Length: >= 1 and <= 1000 })
         {
+            if (context is not null)
+            {
+                logger?.LogWarning(new EventId(1101, "InvalidReportEntryCount"),
+                    "Report rejected for application {ApplicationId}, job {JobId}, attempt {AttemptId} at {RecordedAtUtc}. Reason {Reason}.",
+                    context.ApplicationId, context.JobId, context.AttemptId, DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture), "InvalidReportEntryCount");
+            }
             throw new NonRetryableJobException("A report must contain between 1 and 1000 entries.");
         }
 
