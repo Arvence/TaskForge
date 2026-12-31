@@ -80,6 +80,50 @@ or to select a different job or application. A blank line ends the session.
 
 See the [local agent evaluation](ai-agent-evaluation.md) for a measured comparison with the fixed diagnosis.
 
+## Inspect a sample worker failure
+
+Use a registered application with the TaskForge environment variables set above. Start the sample
+worker with the JSON console formatter and capture its output in a private local log file.
+
+```powershell
+$logDirectory = Join-Path (Get-Location).Path 'artifacts/worker-logs'
+New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
+$logPath = Join-Path $logDirectory 'sample-worker.jsonl'
+$env:Logging__Console__FormatterName = 'json'
+$env:Logging__LogLevel__Default = 'None'
+${env:Logging__LogLevel__TaskForge.SampleClient.Handlers.GenerateReportJobHandler} = 'Warning'
+$workerDll = 'samples/TaskForge.SampleClient/bin/Release/net10.0/TaskForge.SampleClient.dll'
+$worker = Start-Process dotnet -ArgumentList @($workerDll, 'run', '--general') -NoNewWindow -RedirectStandardOutput $logPath -PassThru
+
+$headers = @{ Authorization = "Bearer $env:TaskForge__ApiKey" }
+$body = @{
+    applicationId = $env:TaskForge__ApplicationId
+    payload = @{ operation = 'generate-report'; title = 'Report entry validation'; entries = @() }
+} | ConvertTo-Json -Depth 4
+$jobsUrl = "$($env:TaskForge__BaseUrl.TrimEnd('/'))/api/jobs"
+$job = Invoke-RestMethod -Method Post -Uri $jobsUrl -Headers $headers -ContentType 'application/json' -Body $body
+Invoke-RestMethod -Uri "$jobsUrl/$($job.id)/attempts" -Headers $headers
+```
+
+Wait for the attempt history to show `PermanentlyFailed`. The empty `entries` array triggers the
+sample report worker's entry-count check. Then enable worker log evidence for that application.
+
+```powershell
+$env:WorkerLogs__SampleApplicationId = $env:TaskForge__ApplicationId
+$env:WorkerLogs__SamplePath = $logPath
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- diagnose $job.id
+dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -- investigate $job.id
+```
+
+Ask `What made attempt 1 fail?` The agent cites the attempt and the timestamp of the worker event.
+Stop the sample worker with `Stop-Process -Id $worker.Id` when finished.
+
+Use a file written by the worker you control. The diagnostic process reads at most the last 64 KiB,
+skips records over 2 KiB and limits each read to eight events. It matches the configured application,
+job ID, attempt ID, and the time window of a verified permanent failure. Only the recognized reason
+and event timestamp are projected into the evidence. Missing, unreadable, and unrelated log records
+leave the underlying cause unknown. The same optional settings apply to the MCP diagnosis.
+
 ## Use TaskForge MCP
 
 Build the solution in Release mode and set the same TaskForge environment variables used for
@@ -151,6 +195,12 @@ Ollama check. The agent correctly reported that the cancelled job had no attempt
 the single `Succeeded` attempt for the completed job. Both fixed terminal diagnoses matched
 the corresponding MCP results and the HTTP job and attempt records. The empty history also
 exercised a fix that omits the attempt number from the model's answer schema when no attempt exists.
+
+Release verification submitted the payload of a previously cancelled `publish-news` job to an
+isolated TaskForge instance. The real WoWiki worker used a copy of the application's SQLite
+database and found that the referenced article was absent. TaskForge dead-lettered the job after
+one `PermanentlyFailed` attempt with zero retries. The terminal agent and MCP cited that attempt
+and reported that the available diagnostic evidence could not establish the underlying cause.
 
 Replay was verified separately with a disposable SQL Server job. After terminal approval, the
 sample worker completed the new job and the source job and its attempt history were preserved.
