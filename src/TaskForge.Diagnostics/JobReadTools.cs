@@ -97,11 +97,22 @@ internal sealed class JobReadTools
                 throw new JobReadException("TaskForge returned invalid attempt evidence for the selected job.");
             }
 
-            evidence.Add(new AttemptEvidence(attempt.AttemptId, attempt.AttemptNumber, attempt.Outcome, attempt.StartedAtUtc, attempt.FinishedAtUtc, attempt.DeadlineAtUtc));
+            AttemptFailureCategory? category = attempt.Outcome is JobAttemptOutcome.Failed or JobAttemptOutcome.PermanentlyFailed
+                ? CategoryFor(attempt.ErrorCode)
+                : null;
+            evidence.Add(new AttemptEvidence(attempt.AttemptId, attempt.AttemptNumber, attempt.Outcome, attempt.StartedAtUtc, attempt.FinishedAtUtc, attempt.DeadlineAtUtc, category));
         }
 
         return evidence;
     }
+
+    private static AttemptFailureCategory CategoryFor(string? code) => code?.Trim().ToLowerInvariant() switch
+    {
+        "invalidpayload" => AttemptFailureCategory.InvalidPayload,
+        "unsupportedjobtype" => AttemptFailureCategory.UnsupportedJobType,
+        "nonretryablejobexception" => AttemptFailureCategory.NonRetryableFailure,
+        _ => AttemptFailureCategory.Unknown
+    };
 
     private async Task<T> ReadAsync<T>(Func<Guid, CancellationToken, Task<T>> read, CancellationToken cancellationToken)
     {
@@ -135,7 +146,15 @@ internal sealed record JobReadResult(JobEvidence? Job = null, IReadOnlyList<Atte
 
 internal sealed record JobEvidence(Guid JobId, JobStatus Status, int RetryCount, int MaxRetries, int TimeoutSeconds, bool CancellationRequested, DateTimeOffset? ScheduledAtUtc, DateTimeOffset? NextRetryAtUtc, DateTimeOffset? StartedAtUtc, DateTimeOffset? CompletedAtUtc);
 
-internal sealed record AttemptEvidence(Guid AttemptId, int AttemptNumber, JobAttemptOutcome Outcome, DateTimeOffset StartedAtUtc, DateTimeOffset? FinishedAtUtc, DateTimeOffset DeadlineAtUtc);
+internal sealed record AttemptEvidence(Guid AttemptId, int AttemptNumber, JobAttemptOutcome Outcome, DateTimeOffset StartedAtUtc, DateTimeOffset? FinishedAtUtc, DateTimeOffset DeadlineAtUtc, AttemptFailureCategory? FailureCategory = null);
+
+internal enum AttemptFailureCategory
+{
+    InvalidPayload,
+    UnsupportedJobType,
+    NonRetryableFailure,
+    Unknown
+}
 
 internal sealed class JobReadException : Exception
 {

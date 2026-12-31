@@ -41,6 +41,11 @@ dotnet run --project src/TaskForge.AI.Agent --configuration Release --no-build -
 Job status and attempts are read separately. If the records disagree or attempt evidence is incomplete,
 the diagnosis explains the gap. TaskForge access denials remain errors.
 
+For a scheduled queue entry or a job waiting to retry, diagnosis shows the recorded UTC eligibility
+time and whether it has been reached. For a failed attempt, it reports a recognized worker failure
+category when available. The model receives the category while the raw worker message and error
+code stay out of the diagnostic evidence.
+
 ## Verify Ollama
 
 Run Ollama locally with cloud features disabled. This Docker example binds the API to loopback.

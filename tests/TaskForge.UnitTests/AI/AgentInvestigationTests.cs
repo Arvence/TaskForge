@@ -90,6 +90,71 @@ public sealed class AgentInvestigationTests
         Assert.Contains("empty attempt history", output.ToString());
     }
 
+    [Theory]
+    [InlineData("Queued", "scheduledAtUtc", "scheduled to become eligible for assignment")]
+    [InlineData("Retrying", "nextRetryAtUtc", "will become eligible for retry")]
+    public async Task WaitCanBeExplainedFromTheJobReadAlone(string status, string timeField, string expected)
+    {
+        DateTimeOffset eligibleAt = DateTimeOffset.UtcNow.AddMinutes(10);
+        string timestamp = JsonSerializer.Serialize(eligibleAt);
+        using HttpClient http = Stub((request, _) =>
+        {
+            Assert.Equal($"/api/jobs/{JobId:D}", request.RequestUri!.AbsolutePath);
+            return Task.FromResult(Json($$"""{"id":"{{JobId}}","applicationId":"diagnostics","status":"{{status}}","{{timeField}}":{{timestamp}}}"""));
+        });
+        AgentInvestigation investigation = Scripted(http, new([
+            Calls(Propose(JobReadTools.GetJob)),
+            Answer($$"""{"focus":"status","{{timeField}}":{{timestamp}}}""")
+        ]));
+        using StringWriter output = new();
+
+        Assert.True(await investigation.AskAsync("When can this job start?", output, CancellationToken.None));
+
+        Assert.Contains(expected, output.ToString());
+        Assert.Contains(eligibleAt.UtcDateTime.ToString("O"), output.ToString());
+    }
+
+    [Theory]
+    [InlineData("  iNvALidPayLoad  ", "InvalidPayload", "The worker reported an invalid job payload.")]
+    [InlineData("unsupportedjobtype", "UnsupportedJobType", "The worker reported an unsupported job type.")]
+    [InlineData("NonRetryableJobException", "NonRetryableFailure", "The worker classified the failure as non-retryable.")]
+    [InlineData("private-unrecognized-code", "Unknown", null)]
+    public async Task ModelReceivesOnlyAllowlistedFailureCategories(string code, string category, string? explanation)
+    {
+        string poisonedAttempt = AttemptJson("PermanentlyFailed", code);
+        using HttpClient http = Stub((request, _) => Task.FromResult(Json(request.RequestUri!.AbsolutePath.EndsWith("/attempts", StringComparison.Ordinal)
+            ? poisonedAttempt
+            : JobJson())));
+        Queue<Message> replies = new([Calls(Propose(JobReadTools.GetJob), Propose(JobReadTools.GetAttempts)), Answer("""{"focus":"summary"}""")]);
+        List<string> modelInputs = [];
+        AgentInvestigation investigation = new(ReadTools(http), (request, _) =>
+        {
+            modelInputs.Add(JsonSerializer.Serialize(request));
+            return Task.FromResult<Message?>(replies.Dequeue());
+        });
+        using StringWriter output = new();
+
+        Assert.True(await investigation.AskAsync("What kind of failure was recorded?", output, CancellationToken.None));
+
+        using JsonDocument request = JsonDocument.Parse(modelInputs[1]);
+        string attemptEvidence = request.RootElement.GetProperty("messages").EnumerateArray().Last().GetProperty("content").GetString()!;
+        using JsonDocument evidence = JsonDocument.Parse(attemptEvidence);
+        Assert.Equal(category, evidence.RootElement.GetProperty("attempts")[0].GetProperty("failureCategory").GetString());
+        Assert.Contains($"for attempt 1 is {category}", output.ToString());
+        Assert.Contains("underlying cause is unknown", output.ToString());
+        if (explanation is not null)
+        {
+            Assert.Contains(explanation, output.ToString());
+        }
+        foreach (string text in modelInputs.Append(output.ToString()))
+        {
+            Assert.DoesNotContain("errorMessage", text);
+            Assert.DoesNotContain("errorCode", text);
+            Assert.DoesNotContain("private-unrecognized-code", text);
+            Assert.DoesNotContain(UntrustedText, text);
+        }
+    }
+
     [Fact]
     public async Task CountsRejectedAndDuplicateCallsAndStopsAtTheBudget()
     {
@@ -143,6 +208,8 @@ public sealed class AgentInvestigationTests
     [Theory]
     [InlineData("""{"focus":"status","status":"Completed"}""")]
     [InlineData("""{"focus":"retries","retryCount":7}""")]
+    [InlineData("""{"focus":"status","scheduledAtUtc":"2099-01-01T00:00:00Z"}""")]
+    [InlineData("""{"focus":"status","nextRetryAtUtc":"2099-01-01T00:00:00Z"}""")]
     [InlineData("""{"focus":"attempts","attemptNumber":99,"outcome":"Succeeded"}""")]
     [InlineData("""{"focus":"cause","cause":"the worker crashed"}""")]
     public async Task UnsupportedModelClaimsAreWithheld(string response)
@@ -221,10 +288,10 @@ public sealed class AgentInvestigationTests
          "startedAtUtc":"2026-10-01T12:00:00Z"}
         """;
 
-    private static string AttemptJson() => $$"""
-        [{"jobId":"{{JobId}}","attemptId":"{{AttemptId}}","attemptNumber":1,"outcome":"TimedOut",
+    private static string AttemptJson(string outcome = "TimedOut", string? errorCode = null) => $$"""
+        [{"jobId":"{{JobId}}","attemptId":"{{AttemptId}}","attemptNumber":1,"outcome":"{{outcome}}",
           "startedAtUtc":"2026-10-01T12:00:00Z","finishedAtUtc":"2026-10-01T12:00:30Z","deadlineAtUtc":"2026-10-01T12:00:30Z",
-          "errorMessage":"{{UntrustedText}}"}]
+          "errorCode":{{JsonSerializer.Serialize(errorCode)}},"errorMessage":"{{UntrustedText}}"}]
         """;
 
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>

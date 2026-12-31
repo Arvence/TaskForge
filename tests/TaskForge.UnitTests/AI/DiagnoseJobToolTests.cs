@@ -46,15 +46,21 @@ public sealed class DiagnoseJobToolTests
         await Assert.ThrowsAsync<McpProtocolException>(async () => await DiagnoseJobTool.CallAsync(Client(http), request, CancellationToken.None));
     }
 
-    [Fact]
-    public async Task ToolReturnsTheSameSanitizedDiagnosisAsDirectCSharp()
+    [Theory]
+    [InlineData("Queued", "scheduled to become eligible for assignment")]
+    [InlineData("DeadLettered", "The worker reported an unsupported job type.")]
+    public async Task ToolReturnsTheSameSanitizedDiagnosisAsDirectCSharp(string status, string explanation)
     {
+        DateTimeOffset? scheduledAtUtc = status == "Queued" ? DateTimeOffset.UtcNow.AddHours(1) : null;
+        string job = JsonSerializer.Serialize(new { id = JobId, applicationId = "diagnostics", status, scheduledAtUtc, payload = "sensitive marker" });
+        string attempts = status == "Queued" ? "[]" : $$"""
+            [{"jobId":"{{JobId}}","attemptId":"10000000-0000-4000-8000-000000000011","attemptNumber":1,
+              "outcome":"PermanentlyFailed","errorCode":"unsupportedjobtype","errorMessage":"sensitive marker"}]
+            """;
         using HttpClient http = new(new StubHandler(request =>
         {
             Assert.Equal(HttpMethod.Get, request.Method);
-            return request.RequestUri!.AbsolutePath.EndsWith("/attempts", StringComparison.Ordinal)
-                ? Json("[]")
-                : Json(JsonSerializer.Serialize(new { id = JobId, applicationId = "diagnostics", status = "Queued", payload = "sensitive marker" }));
+            return Json(request.RequestUri!.AbsolutePath.EndsWith("/attempts", StringComparison.Ordinal) ? attempts : job);
         }));
         TaskForgeClient client = Client(http);
 
@@ -65,6 +71,7 @@ public sealed class DiagnoseJobToolTests
         string expected = JsonSerializer.Serialize(direct, JobReadResult.JsonOptions);
         Assert.Equal(expected, result.StructuredContent?.GetRawText());
         Assert.Equal(expected, Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Contains(explanation, direct.Summary);
         Assert.DoesNotContain("sensitive marker", expected);
     }
 

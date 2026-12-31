@@ -56,6 +56,10 @@ internal static class InvestigationAnswer
         if (attempt is not null)
         {
             output.WriteLine($"[Evidence] Attempt {attempt.AttemptNumber} ({attempt.AttemptId:D}) recorded {attempt.Outcome}. Deadline {attempt.DeadlineAtUtc:O}.");
+            if (attempt.FailureCategory is { } category)
+            {
+                output.WriteLine($"[Evidence] Recorded failure category for attempt {attempt.AttemptNumber} is {category}.");
+            }
         }
         else if (attempts is { Count: 0 })
         {
@@ -66,6 +70,8 @@ internal static class InvestigationAnswer
             || (answer.Status.HasValue && answer.Status != job?.Status)
             || (answer.RetryCount.HasValue && answer.RetryCount != job?.RetryCount)
             || (answer.MaxRetries.HasValue && answer.MaxRetries != job?.MaxRetries)
+            || (answer.ScheduledAtUtc.HasValue && answer.ScheduledAtUtc != job?.ScheduledAtUtc)
+            || (answer.NextRetryAtUtc.HasValue && answer.NextRetryAtUtc != job?.NextRetryAtUtc)
             || (answer.AttemptNumber.HasValue && attempt is null)
             || (answer.Outcome.HasValue && answer.Outcome != attempt?.Outcome)
             || (answer.Cause is not null && !answer.Cause.Equals("unknown", StringComparison.OrdinalIgnoreCase)))
@@ -75,7 +81,9 @@ internal static class InvestigationAnswer
             return false;
         }
 
-        JobDiagnosis? baseline = job is not null && attempts is not null ? JobDiagnostics.Analyze(job, attempts) : null;
+        DateTimeOffset nowUtc = DateTimeOffset.UtcNow;
+        JobDiagnosis? baseline = job is not null && attempts is not null ? JobDiagnostics.Analyze(job, attempts, nowUtc) : null;
+        var wait = job is not null && baseline is null ? JobDiagnostics.DescribeWait(job, nowUtc) : null;
         string? diagnosis = focus switch
         {
             Focus.Status when job is not null => $"TaskForge reports {job.Status}.",
@@ -84,6 +92,7 @@ internal static class InvestigationAnswer
             Focus.Attempts when attempts is { Count: 0 } => "TaskForge has recorded no attempts for this job.",
             Focus.Cause when job is not null || attempts is not null => "The underlying cause is unknown from the available records.",
             Focus.Summary when baseline is not null => baseline.Summary,
+            Focus.Summary when wait is { } timing => timing.Summary,
             Focus.Summary when job is not null => $"TaskForge reports {job.Status}. The attempt history was unavailable to confirm why.",
             Focus.Summary when attempt is not null => $"The latest attempt recorded {attempt.Outcome}. The current job status was unavailable.",
             _ => null
@@ -96,8 +105,9 @@ internal static class InvestigationAnswer
             return false;
         }
 
-        output.WriteLine($"[Diagnosis] {baseline?.Summary ?? diagnosis}");
-        if (baseline is not null && baseline.Summary != diagnosis)
+        string summary = baseline?.Summary ?? wait?.Summary ?? diagnosis;
+        output.WriteLine($"[Diagnosis] {summary}");
+        if (summary != diagnosis)
         {
             output.WriteLine($"[Answer] {diagnosis}");
         }
@@ -112,12 +122,12 @@ internal static class InvestigationAnswer
         }
         string nextStep = focus == Focus.Attempts && attempt is not null
             ? "Use the cited attempt ID and timestamps to inspect worker logs."
-            : baseline?.NextStep ?? "Check the recorded job status and attempt history for additional evidence.";
+            : baseline?.NextStep ?? wait?.NextStep ?? "Check the recorded job status and attempt history for additional evidence.";
         output.WriteLine($"[Next step] {nextStep}");
         return true;
     }
 
     private enum Focus { Summary, Status, Retries, Attempts, Cause }
 
-    private sealed record Answer(Focus? Focus, JobStatus? Status, int? RetryCount, int? MaxRetries, int? AttemptNumber, JobAttemptOutcome? Outcome, string? Cause);
+    private sealed record Answer(Focus? Focus, JobStatus? Status, int? RetryCount, int? MaxRetries, int? AttemptNumber, JobAttemptOutcome? Outcome, string? Cause, DateTimeOffset? ScheduledAtUtc, DateTimeOffset? NextRetryAtUtc);
 }
