@@ -21,6 +21,7 @@ if (options is null)
 
 using HttpClient http = LocalConnection.CreateClient(url, Timeout.InfiniteTimeSpan);
 TaskForgeClient client = new(http, options);
+SampleWorkerLog? workerLog = SampleWorkerLog.FromSettings(Environment.GetEnvironmentVariable);
 McpServerOptions serverOptions = new()
 {
     ServerInfo = new Implementation
@@ -31,7 +32,7 @@ McpServerOptions serverOptions = new()
     Handlers = new McpServerHandlers
     {
         ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = [DiagnoseJobTool.Descriptor] }),
-        CallToolHandler = (request, token) => DiagnoseJobTool.CallAsync(client, request.Params, token)
+        CallToolHandler = (request, token) => DiagnoseJobTool.CallAsync(client, request.Params, token, workerLog)
     }
 };
 

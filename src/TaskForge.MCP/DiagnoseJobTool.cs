@@ -26,7 +26,7 @@ internal static class DiagnoseJobTool
         Annotations = new ToolAnnotations { ReadOnlyHint = true, OpenWorldHint = false }
     };
 
-    internal static async ValueTask<CallToolResult> CallAsync(TaskForgeClient client, CallToolRequestParams request, CancellationToken cancellationToken)
+    internal static async ValueTask<CallToolResult> CallAsync(TaskForgeClient client, CallToolRequestParams request, CancellationToken cancellationToken, SampleWorkerLog? workerLog = null)
     {
         if (request.Name != Name)
         {
@@ -44,7 +44,7 @@ internal static class DiagnoseJobTool
 
         try
         {
-            JobDiagnosis diagnosis = await JobDiagnostics.DiagnoseAsync(new JobReadTools(client, jobId), cancellationToken);
+            JobDiagnosis diagnosis = await JobDiagnostics.DiagnoseAsync(new JobReadTools(client, jobId, workerLog), cancellationToken);
             JsonElement result = JsonSerializer.SerializeToElement(diagnosis, JobReadResult.JsonOptions);
             return new CallToolResult
             {

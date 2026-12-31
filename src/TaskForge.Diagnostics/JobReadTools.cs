@@ -14,8 +14,9 @@ internal sealed class JobReadTools
 
     private readonly TaskForgeClient client;
     private readonly Guid jobId;
+    private readonly SampleWorkerLog? workerLog;
 
-    public JobReadTools(TaskForgeClient client, Guid jobId)
+    public JobReadTools(TaskForgeClient client, Guid jobId, SampleWorkerLog? workerLog = null)
     {
         if (jobId == Guid.Empty)
         {
@@ -24,6 +25,7 @@ internal sealed class JobReadTools
 
         this.client = client;
         this.jobId = jobId;
+        this.workerLog = workerLog;
     }
 
     public async Task<JobReadResult> InvokeAsync(string tool, JsonElement arguments, CancellationToken cancellationToken)
@@ -103,6 +105,11 @@ internal sealed class JobReadTools
             evidence.Add(new AttemptEvidence(attempt.AttemptId, attempt.AttemptNumber, attempt.Outcome, attempt.StartedAtUtc, attempt.FinishedAtUtc, attempt.DeadlineAtUtc, category));
         }
 
+        if (workerLog is not null)
+        {
+            await workerLog.AddEvidenceAsync(client.ApplicationId, jobId, evidence, cancellationToken);
+        }
+
         return evidence;
     }
 
@@ -146,7 +153,7 @@ internal sealed record JobReadResult(JobEvidence? Job = null, IReadOnlyList<Atte
 
 internal sealed record JobEvidence(Guid JobId, JobStatus Status, int RetryCount, int MaxRetries, int TimeoutSeconds, bool CancellationRequested, DateTimeOffset? ScheduledAtUtc, DateTimeOffset? NextRetryAtUtc, DateTimeOffset? StartedAtUtc, DateTimeOffset? CompletedAtUtc);
 
-internal sealed record AttemptEvidence(Guid AttemptId, int AttemptNumber, JobAttemptOutcome Outcome, DateTimeOffset StartedAtUtc, DateTimeOffset? FinishedAtUtc, DateTimeOffset DeadlineAtUtc, AttemptFailureCategory? FailureCategory = null);
+internal sealed record AttemptEvidence(Guid AttemptId, int AttemptNumber, JobAttemptOutcome Outcome, DateTimeOffset StartedAtUtc, DateTimeOffset? FinishedAtUtc, DateTimeOffset DeadlineAtUtc, AttemptFailureCategory? FailureCategory = null, WorkerFailureEvidence? WorkerFailure = null);
 
 internal enum AttemptFailureCategory
 {

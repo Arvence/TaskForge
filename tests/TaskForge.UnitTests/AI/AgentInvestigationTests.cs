@@ -156,6 +156,95 @@ public sealed class AgentInvestigationTests
     }
 
     [Fact]
+    public async Task ScopedWorkerEventExplainsTheCauseWithoutSendingRawLogContent()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(path, WorkerEvent() + "\n", CancellationToken.None);
+            using HttpClient http = PermanentFailureStub();
+            JobReadTools tools = ReadTools(http, new SampleWorkerLog("diagnostics", path));
+            JobDiagnosis fixedDiagnosis = await JobDiagnostics.DiagnoseAsync(tools, CancellationToken.None);
+            Assert.Equal(AttemptId, fixedDiagnosis.LatestAttempt?.AttemptId);
+            Assert.Equal(WorkerFailureReason.InvalidReportEntryCount, fixedDiagnosis.LatestAttempt?.WorkerFailure?.Reason);
+            Assert.Null(fixedDiagnosis.Uncertainty);
+
+            Queue<Message> replies = new([Calls(Propose(JobReadTools.GetAttempts)), Answer("""{"focus":"cause","attemptNumber":1}""")]);
+            List<string> modelInputs = [];
+            AgentInvestigation investigation = new(tools, (request, _) =>
+            {
+                modelInputs.Add(JsonSerializer.Serialize(request));
+                return Task.FromResult<Message?>(replies.Dequeue());
+            });
+            using StringWriter output = new();
+
+            Assert.True(await investigation.AskAsync("What made attempt 1 fail?", output, CancellationToken.None));
+
+            Assert.Contains("InvalidReportEntryCount", modelInputs[1]);
+            Assert.Contains("\"format\":", modelInputs[1]);
+            Assert.Contains($"Worker log for attempt 1 ({AttemptId:D})", output.ToString());
+            Assert.Contains("report entry count was outside the allowed range", output.ToString());
+            Assert.Contains("Supply between 1 and 1000 entries", output.ToString());
+            foreach (string text in modelInputs.Append(output.ToString()))
+            {
+                Assert.DoesNotContain(UntrustedText, text);
+                Assert.DoesNotContain(FixtureApiKey, text);
+                Assert.DoesNotContain(path, text);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("unavailable")]
+    [InlineData("unrelated-application")]
+    [InlineData("unrelated-job")]
+    [InlineData("unrelated-attempt")]
+    [InlineData("out-of-window")]
+    [InlineData("oversized")]
+    [InlineData("outside-tail")]
+    public async Task WorkerEvidenceRemainsUnknownWithoutAMatchingReadableEvent(string source)
+    {
+        DirectoryInfo scratch = Directory.CreateTempSubdirectory("taskforge-worker-log-");
+        string path = Path.Combine(scratch.FullName, "worker.jsonl");
+        try
+        {
+            string eventLine = source switch
+            {
+                "unrelated-application" => WorkerEvent(application: "other-app"),
+                "unrelated-job" => WorkerEvent(jobId: OtherJobId),
+                "unrelated-attempt" => WorkerEvent(attemptId: Guid.NewGuid()),
+                "out-of-window" => WorkerEvent(time: "2026-10-01T12:01:00.0000000+00:00"),
+                "oversized" => WorkerEvent(privateField: new string('x', 2048)),
+                "outside-tail" => WorkerEvent() + "\n" + new string('x', 64 * 1024),
+                _ => WorkerEvent()
+            };
+            if (source is not ("missing" or "unavailable"))
+            {
+                await File.WriteAllTextAsync(path, eventLine + "\n", CancellationToken.None);
+            }
+            using HttpClient http = PermanentFailureStub();
+            JobReadTools tools = ReadTools(http, new SampleWorkerLog("diagnostics", source == "unavailable" ? scratch.FullName : path));
+
+            JobDiagnosis diagnosis = await JobDiagnostics.DiagnoseAsync(tools, CancellationToken.None);
+
+            Assert.Equal(DiagnosisReason.PermanentFailure, diagnosis.Reason);
+            Assert.Equal(AttemptId, diagnosis.LatestAttempt?.AttemptId);
+            Assert.Null(diagnosis.LatestAttempt?.WorkerFailure);
+            Assert.Contains("underlying cause is unknown", diagnosis.Uncertainty);
+        }
+        finally
+        {
+            File.Delete(path);
+            scratch.Delete();
+        }
+    }
+
+    [Fact]
     public async Task CountsRejectedAndDuplicateCallsAndStopsAtTheBudget()
     {
         Queue<Message> replies = new([
@@ -271,8 +360,21 @@ public sealed class AgentInvestigationTests
     private static AgentInvestigation Scripted(HttpClient http, Queue<Message> replies) =>
         new(ReadTools(http), (_, _) => Task.FromResult<Message?>(replies.Dequeue()));
 
-    private static JobReadTools ReadTools(HttpClient http) =>
-        new(new TaskForgeClient(http, new TaskForgeClientOptions { ApplicationId = "diagnostics", ApiKey = FixtureApiKey }), JobId);
+    private static JobReadTools ReadTools(HttpClient http, SampleWorkerLog? workerLog = null) =>
+        new(new TaskForgeClient(http, new TaskForgeClientOptions { ApplicationId = "diagnostics", ApiKey = FixtureApiKey }), JobId, workerLog);
+
+    private static HttpClient PermanentFailureStub() => Stub((request, _) => Task.FromResult(Json(request.RequestUri!.AbsolutePath.EndsWith("/attempts", StringComparison.Ordinal)
+        ? AttemptJson("PermanentlyFailed", "NonRetryableJobException")
+        : JobJson())));
+
+    private static string WorkerEvent(string application = "diagnostics", Guid? jobId = null, Guid? attemptId = null, string time = "2026-10-01T12:00:10.0000000+00:00", string privateField = FixtureApiKey) =>
+        JsonSerializer.Serialize(new
+        {
+            EventId = 1101,
+            Category = "TaskForge.SampleClient.Handlers.GenerateReportJobHandler",
+            Message = UntrustedText,
+            State = new { ApplicationId = application, JobId = jobId ?? JobId, AttemptId = attemptId ?? AttemptId, RecordedAtUtc = time, Reason = "InvalidReportEntryCount", Credential = privateField }
+        });
 
     private static Message Calls(params Message.ToolCall[] calls) =>
         new(ChatRole.Assistant, string.Empty) { ToolCalls = calls, Thinking = "private thinking marker" };

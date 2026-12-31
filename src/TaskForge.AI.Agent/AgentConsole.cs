@@ -35,6 +35,8 @@ internal static class AgentConsole
                           TaskForge__BaseUrl         Default http://127.0.0.1:8275
                           TaskForge__ApplicationId   Application scope for job commands
                           TaskForge__ApiKey          Local credential for that application
+                          WorkerLogs__SampleApplicationId  Optional application for sample worker log evidence
+                          WorkerLogs__SamplePath    Optional absolute path to the sample worker JSON log
                           Ollama__BaseUrl            Default http://127.0.0.1:11434
                           Ollama__Model              Default qwen3:4b-instruct
                         """);
@@ -87,7 +89,7 @@ internal static class AgentConsole
             return await JobReplay.RunAsync(http, options, jobId, input, output, error, cancellationToken);
         }
 
-        JobReadTools tools = new(new TaskForgeClient(http, options), jobId);
+        JobReadTools tools = new(new TaskForgeClient(http, options), jobId, SampleWorkerLog.FromSettings(getSetting));
 
         if (tool == AgentInvestigation.Command)
         {

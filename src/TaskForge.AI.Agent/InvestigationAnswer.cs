@@ -60,6 +60,10 @@ internal static class InvestigationAnswer
             {
                 output.WriteLine($"[Evidence] Recorded failure category for attempt {attempt.AttemptNumber} is {category}.");
             }
+            if (attempt.WorkerFailure is { } workerFailure)
+            {
+                output.WriteLine($"[Evidence] Worker log for attempt {attempt.AttemptNumber} ({attempt.AttemptId:D}) at {workerFailure.RecordedAtUtc:O} recorded {workerFailure.Reason}.");
+            }
         }
         else if (attempts is { Count: 0 })
         {
@@ -90,6 +94,7 @@ internal static class InvestigationAnswer
             Focus.Retries when job is not null => $"The recorded retry count is {job.RetryCount} with a limit of {job.MaxRetries}.",
             Focus.Attempts when attempt is not null => $"Attempt {attempt.AttemptNumber} recorded {attempt.Outcome}. The history contains {attempts!.Count} attempt(s).",
             Focus.Attempts when attempts is { Count: 0 } => "TaskForge has recorded no attempts for this job.",
+            Focus.Cause when attempt?.WorkerFailure is not null => WorkerFailureEvidence.ReportEntryCountDescription,
             Focus.Cause when job is not null || attempts is not null => "The underlying cause is unknown from the available records.",
             Focus.Summary when baseline is not null => baseline.Summary,
             Focus.Summary when wait is { } timing => timing.Summary,
@@ -111,7 +116,7 @@ internal static class InvestigationAnswer
         {
             output.WriteLine($"[Answer] {diagnosis}");
         }
-        string? uncertainty = baseline?.Uncertainty;
+        string? uncertainty = focus == Focus.Cause && attempt?.WorkerFailure is not null ? null : baseline?.Uncertainty;
         if (focus == Focus.Attempts && attempt?.Outcome == JobAttemptOutcome.TimedOut)
         {
             uncertainty = "The cause of the timeout is unknown from job and attempt records.";
@@ -120,9 +125,12 @@ internal static class InvestigationAnswer
         {
             output.WriteLine($"[Uncertainty] {uncertainty}");
         }
-        string nextStep = focus == Focus.Attempts && attempt is not null
-            ? "Use the cited attempt ID and timestamps to inspect worker logs."
-            : baseline?.NextStep ?? wait?.NextStep ?? "Check the recorded job status and attempt history for additional evidence.";
+        string nextStep = focus switch
+        {
+            Focus.Cause when attempt?.WorkerFailure is not null => WorkerFailureEvidence.ReportEntryCountNextStep,
+            Focus.Attempts when attempt is not null => "Use the cited attempt ID and timestamps to inspect worker logs.",
+            _ => baseline?.NextStep ?? wait?.NextStep ?? "Check the recorded job status and attempt history for additional evidence."
+        };
         output.WriteLine($"[Next step] {nextStep}");
         return true;
     }

@@ -56,6 +56,12 @@ internal static class JobDiagnostics
             _ => summary
         };
 
+        if (job.Status == JobStatus.DeadLettered && latest is { Outcome: JobAttemptOutcome.PermanentlyFailed, WorkerFailure: not null })
+        {
+            return Result(DiagnosisReason.PermanentFailure, $"The latest attempt was recorded as a permanent failure and the job was dead-lettered. {WorkerFailureEvidence.ReportEntryCountDescription}",
+                WorkerFailureEvidence.ReportEntryCountNextStep);
+        }
+
         return job.Status switch
         {
             JobStatus.DeadLettered when latest?.Outcome == JobAttemptOutcome.PermanentlyFailed =>
