@@ -23,6 +23,8 @@ services:
     ports:
       - "127.0.0.1:8275:8080"
     env_file:
+      - path: .taskforge-apps.env.starter
+        required: false
       - path: .taskforge-apps.env
         required: false
     environment:
